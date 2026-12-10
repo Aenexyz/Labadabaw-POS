@@ -552,9 +552,8 @@ V.new={title:'Add laundry',mount(el){
    <label class="f" style="margin-top:8px">Customer name<div class="ta"><div class="row" style="flex-wrap:nowrap;gap:6px"><input id="fName" maxlength="80" placeholder="Pick from the list or type a new name" role="combobox" aria-expanded="false" aria-controls="fDD" style="font-size:18px;min-height:52px"><button type="button" class="btn" id="fDDb" aria-label="Show customer list" style="min-height:52px">${ic('users',20)}<span class="small">List</span></button></div><div class="dd" id="fDD" hidden></div></div></label><p id="custMsg" class="hint"></p></section>
   <section class="card"><div class="svrow"><div><b style="font-size:18px">Loads</b><div class="mut small">${peso(cfg().pricePerLoad)} per load</div></div>${stepper('data-loads',NF.loads,'loads',1)}</div><div id="fSvc"></div></section>
   <section class="card"><div class="ch"><h2>Products</h2><button type="button" class="btn sm" id="fNewP">${ic('plus',16)}New product</button></div><div class="chips" id="fChips"></div><div id="fItems"></div></section>
-  <section class="card" style="padding:12px 18px"><button type="button" class="lnk" id="fNoteB"></button><textarea id="fRem" maxlength="500" placeholder="e.g. separate whites, claim Friday" style="margin-top:8px" hidden></textarea></section>
   <div class="savebar"><div><div class="mut small" id="sNo"></div><div class="due" id="sTot"></div><div class="mut small" id="sBrk"></div></div><div class="row"><button type="button" class="btn" id="bCancel">Cancel</button><button type="button" class="btn" id="bAgain">Save &amp; add another</button><button type="button" class="btn go big" id="bSave" style="justify-content:center;min-width:130px">Save</button></div><p class="err" id="saveErr" style="margin:0;flex-basis:100%"></p></div></form>`;
-  $('#fNum').value=NF.number;$('#fName').value=NF.name;$('#fRem').value=NF.remarks;
+  $('#fNum').value=NF.number;$('#fName').value=NF.name;
   $('#fNum').oninput=e=>{NF.number=e.target.value;NF.numTouched=true;numCheck();slip()};
   $('#fSug').onclick=()=>{const s=nextNumber();if(s){NF.number=s;$('#fNum').value=s;numCheck();slip()}};
   const dd=$('#fDD'),nm=$('#fName');
@@ -572,7 +571,6 @@ V.new={title:'Add laundry',mount(el){
   const bindStep=(sel,get,set)=>{$$(sel+'[data-step]',el).forEach(b=>b.onclick=()=>{set(Math.max(0,get()+(+b.dataset.step)));$(sel+'[data-val]',el).value=get();slip()});$(sel+'[data-val]',el).oninput=e=>{set(Math.max(0,Math.floor(+e.target.value||0)));slip()}};
   bindStep('[data-loads]',()=>+NF.loads||0,v=>NF.loads=v);
   $('#fNewP').onclick=()=>newProduct(p=>{addProd(p);});
-  const noteUI=()=>{$('#fNoteB').textContent=NF.note?'Note (optional)':'+ Add a note';$('#fRem').hidden=!NF.note};$('#fNoteB').onclick=()=>{NF.note=!NF.note;noteUI();if(NF.note)$('#fRem').focus()};$('#fRem').oninput=e=>NF.remarks=e.target.value;if(NF.remarks)NF.note=true;noteUI();
   $('#bSave').onclick=()=>saveOrder(false);$('#bAgain').onclick=()=>saveOrder(true);
   $('#bCancel').onclick=async()=>{if(NF.name||NF.items.length||NF.loads>1){if(!await ask('Discard this job order?','Nothing has been saved yet.',{ok:'Discard',danger:true}))return}resetNF();location.hash='#today'};
   $('#nf').onsubmit=e=>e.preventDefault();
