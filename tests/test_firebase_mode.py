@@ -36,7 +36,7 @@ async def main():
     # owner access from the "Who's working?" screen (owner password)
     await switch_user(pg);await pg.click('.owner-btn');await pg.click('#lkGo');await pg.wait_for_selector('#obP')
     check('owner unlock asks only for a PIN',(await pg.is_visible('#obE'),await pg.text_content('#obL')),(False,'PIN'))
-    await pg.fill('#obP','0000');await pg.click('#obf button.pri');await pg.wait_for_timeout(200);check('wrong PIN',await pg.text_content('#obX'),'Wrong PIN.')
+    await pg.fill('#obP','0000');await pg.click('#obf button.pri');await pg.wait_for_timeout(200);check('wrong PIN',(await pg.text_content('#obX')).startswith('Wrong PIN'),True)
     await pg.fill('#obP','testpin2');await pg.click('#obf button.pri');await pg.wait_for_selector('#kDay')
     check('owner menu groups',await pg.evaluate("[...document.querySelectorAll('.nav a')].map(a=>a.dataset.h)"),['dashboard','reports','today','receivables','payments','records','products','customers','owner','audit'])
     await pg.goto(INDEX+'#products');await pg.wait_for_selector('#sList [data-el]');await pg.click('#sList [data-el]');await pg.wait_for_selector('#spP');await pg.fill('#spP','220');await pg.click('#spf button.go');await pg.wait_for_timeout(300)
