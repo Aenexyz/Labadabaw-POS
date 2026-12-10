@@ -79,6 +79,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Villa / House laundry loads (no charge; counted for the gas tanks).
+    // Staff add entries; only the owner can change or remove them.
+    match /internal/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && request.resource.data.loads > 0;
+      allow update, delete: if isOwner();
+    }
+
     // Audit log: write-once, readable by the owner.
     match /auditLogs/{id} {
       allow read: if isOwner();

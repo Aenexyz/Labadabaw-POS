@@ -18,6 +18,7 @@ function allow(op,col,id,nd,od,u){const S=isStaff(u),O=isOwner(u);
     case 'orders':if(op==='read')return S;if(op==='create')return S&&nd.status==='Active'&&nd.numberKey===id;if(op==='update')return O||(S&&onlyChanges(nd,od,STAFF_ORDER));return O;
     case 'payments':if(op==='read')return S;if(op==='create')return S&&nd.voided===false&&nd.amount>0;if(op==='update')return O&&onlyChanges(nd,od,['voided','voidReason','voidedBy','voidedAt']);return false;
     case 'closings':if(op==='read'||op==='create'||op==='update')return S;return false;
+    case 'internal':if(op==='read')return S;if(op==='create')return S&&nd.loads>0;return O;
     case 'auditLogs':if(op==='read')return O;if(op==='create')return S;return false;}
   return false}
 window.__denials=[];

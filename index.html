@@ -215,6 +215,9 @@ code.j{font-size:12px;overflow-wrap:anywhere;color:var(--mut)}
 .gas-bar{height:12px;border-radius:8px;background:var(--bsoft);overflow:hidden;margin:10px 0 6px}.gas-bar i{display:block;height:100%;border-radius:8px}
 .b-ok{background:#2f7df6}.b-warn{background:#f5a524}.b-bad{background:#e5484d}
 @media(max-width:700px){.gas{grid-template-columns:1fr;gap:14px}.gas-tanks{max-width:320px;margin:0 auto}.gas .kv{flex-direction:column;gap:0}}
+#inQ::placeholder{font-size:18px;font-weight:500}
+.hdr-int{display:flex;gap:6px}.hdr-int .btn{border-color:var(--blue);color:var(--blue)}
+@media(max-width:600px){.hdr-int .btn{padding:0 9px;font-size:13px}.hdr-int .btn svg{display:none}.hdr-int .btn span{max-width:5.2em;white-space:normal;line-height:1.05;text-align:center}.top h1{font-size:17px}}
 .loading{min-height:100vh;display:grid;place-items:center;color:var(--mut);font-weight:600}
 </style>
 
@@ -493,10 +496,10 @@ function renderApp(){
   cur=null;curName=''; /* fresh page: the next route() must mount its view again */
   const mini=ls.get('lt_nav')!=='open';const own=isRoleOwner();const NAV=own?NAV_OWNER:NAV_STAFF;
   root.innerHTML=`<div class="app${mini?' navmini':''}"><aside class="side" id="side"><div class="brand">${LOGO}<div>Laundry Tracker<small id="bizName"></small></div></div><nav class="nav">${NAV.map(([h,l,i])=>h==='sep'?`<div class="sep">${l}</div>`:`<a href="#${h}" data-h="${h}" title="${l}">${ic(i)}<span>${l}</span></a>`).join('')}</nav><div class="foot" id="sideFoot"></div></aside><div class="scrim" id="scrim"></div>
-  <div><header class="top"><button class="btn sm menu-btn" id="menuBtn" aria-label="Show or hide the menu">${ic('menu')}</button><h1 id="ttl"></h1><span id="ownBadge"></span><button class="btn sm who" id="whoBtn">${ic('user')}<span id="whoName"></span></button></header><div id="banner"></div><main class="main" id="main"></main></div><nav class="bnav ${own?'three':''}" aria-label="Quick menu">${own?`<a href="#dashboard" data-h="dashboard">${ic('grid',22)}Dashboard</a><a href="#reports" data-h="reports">${ic('chart',22)}Reports</a><button type="button" id="bMore">${ic('menu',22)}More</button>`:`<a href="#today" data-h="today">${ic('list',22)}Orders</a><a href="#new" class="add" data-h="new">${ic('plus',22)}Add</a><a href="#customers" data-h="customers">${ic('users',22)}Customers</a><a href="#products" data-h="products">${ic('box',22)}Products</a>`}</nav></div>`;
+  <div><header class="top"><button class="btn sm menu-btn" id="menuBtn" aria-label="Show or hide the menu">${ic('menu')}</button><h1 id="ttl"></h1><span id="ownBadge"></span><div class="hdr-int"><button class="btn sm" data-int="Villa">${ic('box',18)}<span>Villa Laundry</span></button><button class="btn sm" data-int="House">${ic('box',18)}<span>House Laundry</span></button></div><button class="btn sm who" id="whoBtn">${ic('user')}<span id="whoName"></span></button></header><div id="banner"></div><main class="main" id="main"></main></div><nav class="bnav ${own?'three':''}" aria-label="Quick menu">${own?`<a href="#dashboard" data-h="dashboard">${ic('grid',22)}Dashboard</a><a href="#reports" data-h="reports">${ic('chart',22)}Reports</a><button type="button" id="bMore">${ic('menu',22)}More</button>`:`<a href="#today" data-h="today">${ic('list',22)}Orders</a><a href="#new" class="add" data-h="new">${ic('plus',22)}Add</a><a href="#customers" data-h="customers">${ic('users',22)}Customers</a><a href="#products" data-h="products">${ic('box',22)}Products</a>`}</nav></div>`;
   const side=$('#side'),scrim=$('#scrim');const tog=o=>{side.classList.toggle('open',o);scrim.classList.toggle('open',o)};
   $('#bMore')&&($('#bMore').onclick=()=>tog(true));$('#menuBtn').onclick=()=>{if(innerWidth>900){const a=$('.app');a.classList.toggle('navmini');ls.set('lt_nav',a.classList.contains('navmini')?'mini':'open')}else tog(true)};scrim.onclick=()=>tog(false);$$('.nav a').forEach(a=>a.addEventListener('click',()=>tog(false)));
-  $('#whoBtn').onclick=closeShopPanel;
+  $('#whoBtn').onclick=closeShopPanel;$$('[data-int]').forEach(b=>b.onclick=()=>internalPanel(b.dataset.int));
 }
 addEventListener('offline',()=>{S.wasOffline=true;if(S.screen==='app')chrome()});
 addEventListener('online',()=>{if(S.screen==='app'){chrome();if(S.wasOffline)toast(PEND?'Back online — uploading changes…':'Back online','good')}if(!PEND)S.wasOffline=false});
@@ -551,6 +554,24 @@ function bindOpen(el){$$('[data-oid]',el).forEach(r=>{r.onclick=e=>{if(e.target.
 /* ---------- views ---------- */
 const V={};
 const DS={date:today(),tok:0};
+/* ----- Villa / House laundry: own loads, not sales; counted only for the gas tanks ----- */
+const INT_KINDS={Villa:'Villa laundry',House:'House laundry'};
+async function internalPanel(kind){const d=today();
+  const m=modal(`<h2>${esc(INT_KINDS[kind])}</h2><p class="mut small" style="margin-top:0">Loads from the ${kind.toLowerCase()}. No charge and not counted as sales — only counted for the gas tank.</p>
+  <form id="inf" class="grid"><label class="f">Number of loads<input id="inQ" type="number" min="1" step="1" inputmode="numeric" placeholder="Number of loads" autofocus style="font-size:30px;font-weight:800;text-align:center;min-height:64px"></label><p class="err" id="inE" style="margin:0"></p><button class="btn go big" style="justify-content:center">Save loads</button></form>
+  <h3 class="sec">Today</h3><div id="inL"><p class="mut small">Loading…</p></div><div class="acts"><button class="btn" data-close>Close</button></div>`);
+  const list=async()=>{const rows=(await S.store.query('internal',{where:[['date','==',d]],limit:300}).catch(()=>[])).filter(r=>r.kind===kind).sort((a,b)=>String(b.at).localeCompare(a.at));const el=$('#inL',m.el);if(!el)return;
+    const tot=rows.reduce((s,r)=>s+(+r.loads||0),0);
+    el.innerHTML=rows.length?`<div class="kv tot" style="margin-top:0;border-top:0;padding-top:0"><span>Total today</span><b>${tot} load${tot==1?'':'s'}</b></div>`+rows.map(r=>`<div class="kv"><span>${esc(fmtT(r.at))} · ${esc(r.by||'')}</span><span class="row" style="flex-wrap:nowrap"><b>${r.loads} load${r.loads==1?'':'s'}</b>${isOwner()?`<button class="btn sm danger" data-rmi="${esc(r._id)}">Remove</button>`:''}</span></div>`).join(''):'<p class="mut small">Nothing entered yet today.</p>';
+    $$('[data-rmi]',el).forEach(b=>b.onclick=async()=>{const r=rows.find(x=>x._id===b.dataset.rmi);try{await S.store.del('internal/'+r._id);audit(INT_KINDS[kind]+' entry removed','internal/'+r._id,{loads:r.loads,at:r.at},null);toast('Removed');list()}catch(x){toast('Could not remove: '+fbErr(x),'bad')}})};
+  list();
+  $('#inf',m.el).onsubmit=async e=>{e.preventDefault();const q=Math.floor(+$('#inQ',m.el).value||0);if(q<1){$('#inE',m.el).textContent='Enter the number of loads.';return}
+    const b=e.submitter;b.disabled=true;const id=uid('int');const now=nowISO();
+    try{await S.store.set('internal/'+id,{entryId:id,kind,loads:q,at:now,date:ymd(now),by:me().name,byId:me().id});audit(INT_KINDS[kind]+' loads','internal/'+id,null,{loads:q});toast(`${q} ${kind.toLowerCase()} load${q==1?'':'s'} saved`,'good');$('#inQ',m.el).value='';b.disabled=false;list()}
+    catch(x){$('#inE',m.el).textContent='Could not save: '+fbErr(x);b.disabled=false}}}
+async function internalLoads(fromISO,a,b){const w=fromISO?{where:[['at','>=',fromISO]]}:{where:[['date','>=',a],['date','<=',b]]};const rows=await S.store.query('internal',{...w,limit:1000}).catch(()=>[]);
+  return{rows,villa:rows.filter(r=>r.kind==='Villa').reduce((s,r)=>s+(+r.loads||0),0),house:rows.filter(r=>r.kind==='House').reduce((s,r)=>s+(+r.loads||0),0)}}
+
 /* ----- gas tank (owner dashboard): one tank lasts GAS capacity uses; each load and each extra dryer run uses one ----- */
 const gasUses=o=>active(o)?(+o.loads||0)+dryCount(o):0;
 function tankSVG(pct){const p=Math.max(0,Math.min(1,pct));const top=78,bot=318,lvl=bot-(bot-top)*p;const col=p<=.1?'#e5484d':p<=.25?'#f5a524':'#2f7df6';const col2=p<=.1?'#b42318':p<=.25?'#c27803':'#1b5fd9';
@@ -577,8 +598,8 @@ function tankSVG(pct){const p=Math.max(0,Math.min(1,pct));const top=78,bot=318,l
    tank 1 empties first, then tank 2. Adding a tank drops any empty tank first. */
 const MAX_TANKS=2,TANK_USES=220;
 const gasTanks=g=>g?.tanks?.length?g.tanks:(g?.startedAt?[{capacity:+g.capacity||220,addedAt:g.startedAt}]:[]);
-async function gasUsed(g){const start=ymd(g.startedAt);const{ords}=await rangeData(start,today());const since=ords.filter(o=>active(o)&&String(o.receivedAt)>=g.startedAt);
-  const early=Math.floor(+g.usedBefore||0);return{since,early,used:Math.max(0,early+since.reduce((s,o)=>s+gasUses(o),0))}}
+async function gasUsed(g){const start=ymd(g.startedAt);const[{ords},il]=await Promise.all([rangeData(start,today()),internalLoads(g.startedAt)]);const since=ords.filter(o=>active(o)&&String(o.receivedAt)>=g.startedAt);
+  const early=Math.floor(+g.usedBefore||0);const own=il.villa+il.house;return{since,early,own,used:Math.max(0,early+own+since.reduce((s,o)=>s+gasUses(o),0))}}
 function tankLevels(tanks,used){let rest=used;return tanks.map(t=>{const c=+t.capacity||220;const u=Math.min(c,Math.max(0,rest));rest-=c;return{cap:c,used:u,left:c-u,pct:(c-u)/c}})}
 async function gasCard(t){const el=$('#gasC');if(!el)return;const g=cfg().gasTank;const tanks=gasTanks(g);
   if(!tanks.length){el.innerHTML=`<div class="gas"><div class="gas-art">${tankSVG(1)}</div><div><h2>Gas tanks</h2><p class="mut">Track the LPG tanks for the dryers — up to ${MAX_TANKS} tanks, each lasting about 220 loads/dryer runs. Add the tank you're using now and the app counts down from there.</p><button class="btn go" id="gasNew">${ic('plus',18)}Add new gas tank</button></div></div>`;$('#gasNew').onclick=()=>gasAdd();return}
@@ -1082,6 +1103,7 @@ V.reports={title:'Reports',owner:true,mount(el){
   $('#rpA').innerHTML=kv(`Unpaid amount from ${pr} orders`,pesoC(z.unpaid))+kv('Total outstanding receivables (now)',pesoC(ar.total))+kv('Number of unpaid orders',ar.unpaid)+kv('Number of partially paid orders',ar.partial)+`<p class="mut small">Receivable totals are live figures. A daily closing saves a snapshot of them.</p>`;
   $('#rpCloseC').hidden=RP.period!=='day';$('#rpDaysC').hidden=RP.period==='day';
   detailReport(ords,pays);
+  internalLoads(null,a,b).then(il=>{if(t!==RP.tok||!$('#rpL'))return;if(il.villa||il.house)$('#rpL').insertAdjacentHTML('beforeend',`<div class="kv" style="margin-top:8px"><span>Villa loads (no charge)</span><b>${il.villa}</b></div><div class="kv"><span>House loads (no charge)</span><b>${il.house}</b></div><p class="mut small" style="margin:4px 0 0">Not counted in sales; counted for the gas tank.</p>`)});
   if(RP.period==='day'){const cl=S.closings.find(c=>c._id===a);$('#rpC').innerHTML=(cl?`<p><span class="pill pd">Closed</span> by <b>${esc(cl.closedBy)}</b> on ${esc(fmtDT(cl.closedAt))}</p>${kv('Saved total charges',peso(cl.totalCharges))}${kv('Saved total collections',peso(cl.totalCollections))}${kv('Saved outstanding receivables',peso(cl.outstandingReceivables))}${(C(cl.totalCharges)!==z.charges||C(cl.totalCollections)!==z.coll)?`<p class="hint warn">Records for this day changed after closing (now ${pesoC(z.charges)} charges, ${pesoC(z.coll)} collections). Re-close to update the snapshot.</p>`:''}`:`<p class="mut">This day hasn't been closed yet. Closing saves today's figures as a fixed snapshot for the owner's review.</p>`)+`<button class="btn ${cl?'':'pri'}" id="rpClose">${cl?'Close again with latest figures':'Close day'}</button>`;
     $('#rpClose').onclick=()=>closeDay(a,z,ar,cl)}
   else{const days=[];for(let d=a;d<=b;d=addDays(d,1))days.push(d);$('#rpDays').innerHTML=days.map(d=>{const zz=summarize(ords.filter(o=>o.receivedDate===d),pays.filter(p=>p.paidDate===d),d,d);const cl=S.closings.find(c=>c._id===d);return`<tr><td>${esc(fmtDate(d))}</td><td class="num">${zz.orders}</td><td class="num">${zz.loads}</td><td class="num">${pesoC(zz.charges)}</td><td class="num">${pesoC(zz.coll)}</td><td>${cl?'<span class="pill pd">Closed</span>':d<=today()?'<span class="pill vd">Open</span>':''}</td></tr>`}).join('')}}};

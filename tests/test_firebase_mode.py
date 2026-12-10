@@ -33,6 +33,9 @@ async def main():
     await pg.evaluate("window.__fakeD.products[Object.keys(window.__fakeD.products)[0]].stock=10;window.__fakeSave()")
     check('rules let staff lower stock',await pg.evaluate("(async()=>{const id=__LT.S.products[0]._id;return __LT.S.store.incr('products/'+id,'stock',-2).then(()=>window.__fakeD.products[id].stock,e=>e.code)})()"),8)
     check('rules stop staff raising stock',await pg.evaluate("(async()=>{const id=__LT.S.products[0]._id;return __LT.S.store.incr('products/'+id,'stock',5).then(()=>'allowed',e=>e.code)})()"),'permission-denied')
+    # villa/house loads: staff may add, not delete
+    check('rules let staff add villa loads',await pg.evaluate("__LT.S.store.set('internal/int_t1',{entryId:'int_t1',kind:'Villa',loads:2,at:new Date().toISOString(),date:'x',by:'Ben'}).then(()=>'ok',e=>e.code)"),'ok')
+    check('rules stop staff deleting them',await pg.evaluate("__LT.S.store.del('internal/int_t1').then(()=>'allowed',e=>e.code)"),'permission-denied')
     # owner access from the "Who's working?" screen (owner password)
     await switch_user(pg);await pg.click('.owner-btn');await pg.click('#lkGo');await pg.wait_for_selector('#obP')
     check('owner unlock asks only for a PIN',(await pg.is_visible('#obE'),await pg.text_content('#obL')),(False,'PIN'))
@@ -57,6 +60,6 @@ async def main():
     check('back online: all uploaded',await pg.evaluate("window.__queued"),0)
     check('uploaded order + payment on server',await pg.evaluate("(()=>{const D=window.__fakeD;return [!!D.orders.n_0095,Object.values(D.payments).some(p=>p.laundryNumber==='0095')]})()"),[True,True])
     check('offline banner gone','Offline' in (await pg.text_content('#banner') or ''),False)
-    check('no rule refusals except the direct-write tests',await pg.evaluate("window.__denials"),['update config','update orders','update payments','update products'])
+    check('no rule refusals except the direct-write tests',await pg.evaluate("window.__denials"),['update config','update orders','update payments','update products','delete internal'])
     check('no page errors',pg.errs,[]);await b.close()
 asyncio.run(main())
