@@ -1129,8 +1129,9 @@ function openReport(R){const rows=summaryRows(R);const c=cfg();const html=`<div 
 /* ----- settings (owner) ----- */
 const SIG={};
 V.owner={title:'Settings',owner:true,mount(el){for(const k in SIG)delete SIG[k];
-  el.innerHTML=`<div class="set-grid"><div class="card" id="stGas"></div><div class="card" id="stPrice"></div><div class="card" id="stBiz"></div><div class="card" id="stStaff"></div><div class="card" id="stSec"></div><div class="card" id="stDb" style="grid-column:1/-1"></div></div>`;this.update()},
+  el.innerHTML=`<div class="set-grid"><div class="card" id="stImp" style="grid-column:1/-1"></div><div class="card" id="stGas"></div><div class="card" id="stPrice"></div><div class="card" id="stBiz"></div><div class="card" id="stStaff"></div><div class="card" id="stSec"></div><div class="card" id="stDb" style="grid-column:1/-1"></div></div>`;this.update()},
  update(){const sec=(id,sig,fn)=>{const el=$('#'+id);if(!el)return;if(SIG[id]===sig||el.contains(document.activeElement)&&SIG[id]!==undefined)return;SIG[id]=sig;fn(el)};const c=cfg();
+  sec('stImp','import',el=>importCard(el));
   sec('stGas',JSON.stringify(c.gasTank||null),el=>{const g=c.gasTank;const tanks=gasTanks(g);
     el.innerHTML=`<h2>Gas tanks</h2>${tanks.length?`${tanks.map((x,i)=>`<div class="kv"><span>Tank ${i+1} installed</span><b>${esc(fmtDT(x.addedAt||g.startedAt))}</b></div>`).join('')}<div class="kv"><span>Already used (not in the app)</span><b>${Math.max(0,Math.floor(+g.usedBefore||0))}</b></div>${(g.history||[]).slice(-3).reverse().map(h=>`<div class="kv"><span class="mut">Earlier tank</span><span class="mut">${esc(String(h.used))} uses in ${esc(String(h.days))} days · until ${esc(fmtDate(ymd(h.endedAt)))}</span></div>`).join('')}<button class="btn" id="stGasE" style="margin-top:10px">Edit gas tanks</button>`:'<p class="mut small">No gas tank yet. Add one with "Add new gas tank" on the dashboard.</p>'}`;
     $('#stGasE')&&($('#stGasE').onclick=()=>gasEdit())});
@@ -1188,6 +1189,75 @@ function runChecks(){const pr=200,dry={id:'dryer',name:'Dryer',price:50};const t
   chk('order keeps its own load price after a price change',calcOrder({loads:3,pricePerLoad:200}).standardSubtotal,600);
   chk('laundry number kept as text',String('0088'),'0088');chk('0088 and 88 are different numbers',numKey('0088')!==numKey('88'),true);chk('A-12 and a-12 count as the same',numKey('A-12'),numKey('a-12'));
   chk('centavo rounding 3 × ₱19.99',calcOrder({loads:0,pricePerLoad:0,items:[{name:'x',qty:3,unitPrice:19.99}]}).totalAmount,59.97);return t}
+
+/* ----- import past job orders from Excel (.xlsx) or CSV (owner, Settings) ----- */
+/* small built-in .xlsx reader: an .xlsx file is a zip of XML; the browser inflates it, no library needed */
+async function unzipXlsx(buf){const dv=new DataView(buf);let e=buf.byteLength-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error('This is not an Excel .xlsx file.');
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const files={};const td=new TextDecoder();
+  for(let i=0;i<n;i++){const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);files[td.decode(new Uint8Array(buf,p+46,nl))]={method,csize,off};p+=46+nl+xl+cl}
+  return async name=>{const f=files[name];if(!f)return null;const lnl=dv.getUint16(f.off+26,true),lxl=dv.getUint16(f.off+28,true);const data=new Uint8Array(buf,f.off+30+lnl+lxl,f.csize);
+    if(f.method===0)return td.decode(data);if(typeof DecompressionStream==='undefined')throw new Error('This browser cannot open .xlsx files. Save the sheet as CSV and import that instead.');
+    return td.decode(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}}
+const colIdx=ref=>{let n=0;for(const ch of String(ref).match(/^[A-Z]+/)[0])n=n*26+ch.charCodeAt(0)-64;return n-1};
+async function readXlsx(buf){const read=await unzipXlsx(buf);const X=s=>new DOMParser().parseFromString(s,'application/xml');const tags=(d,t)=>[...d.getElementsByTagNameNS('*',t)];
+  const ss=[];const sst=await read('xl/sharedStrings.xml');if(sst)for(const si of tags(X(sst),'si'))ss.push(tags(si,'t').map(t=>t.textContent).join(''));
+  let path='xl/worksheets/sheet1.xml';try{const wb=X(await read('xl/workbook.xml'));const s0=tags(wb,'sheet')[0];const rid=[...s0.attributes].find(a=>a.localName==='id')?.value;const rels=X(await read('xl/_rels/workbook.xml.rels'));for(const r of tags(rels,'Relationship'))if(r.getAttribute('Id')===rid){const t=r.getAttribute('Target');path=t.startsWith('/')?t.slice(1):'xl/'+t.replace(/^\.\//,'')}}catch{}
+  const sx=await read(path);if(!sx)throw new Error('Could not find the first sheet in this file.');const rows=[];
+  for(const r of tags(X(sx),'row')){const row=[];for(const c of tags(r,'c')){const t=c.getAttribute('t');const v=tags(c,'v')[0]?.textContent;let val;
+    if(t==='s')val=ss[+v];else if(t==='inlineStr')val=tags(c,'t').map(x=>x.textContent).join('');else if(t==='str'||t==='e')val=v;else if(t==='b')val=v==='1';else val=v==null||v===''?null:+v;row[colIdx(c.getAttribute('r'))]=val}rows.push(row)}
+  return rows}
+function readCsv(text){const rows=[];let row=[],cur='',q=false;text=text.replace(/^﻿/,'');
+  for(let i=0;i<text.length;i++){const ch=text[i];if(q){if(ch==='"'){if(text[i+1]==='"'){cur+='"';i++}else q=false}else cur+=ch}
+    else if(ch==='"')q=true;else if(ch===','){row.push(cur);cur=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&text[i+1]==='\n')i++;row.push(cur);rows.push(row);row=[];cur=''}else cur+=ch}
+  if(cur!==''||row.length){row.push(cur);rows.push(row)}return rows.map(r=>r.map(v=>{v=String(v).trim();if(v.startsWith('='))v=v.slice(1).replace(/^"|"$/g,'');return v===''?null:v}))}
+/* map columns by their headings */
+const IMP_COLS={number:/^(laundry\s*)?(no\.?|num(ber)?|#|job\s*order)/i,name:/name|customer/i,loads:/load/i,dryer:/dryer/i,method:/method/i,paid:/paid|amount|payment/i,date:/date|day/i,picked:/pick|deliver|claim/i};
+function impDate(v){if(v==null||v==='')return null;if(typeof v==='number'){const d=new Date(Math.round((v-25569)*864e5));return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate())}
+  const s=String(v).trim();let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return m[1]+'-'+pad(m[2])+'-'+pad(m[3]);m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);if(m){const y=m[3].length===2?'20'+m[3]:m[3];return y+'-'+pad(m[1])+'-'+pad(m[2])}
+  const d=new Date(s);return isNaN(d)?null:ymd(d)}
+function impRows(raw){const hi=raw.findIndex(r=>r&&r.some(v=>typeof v==='string'&&IMP_COLS.number.test(v.trim())));if(hi<0)throw new Error('Could not find a heading row with a laundry number column (e.g. "number" or "Laundry No.").');
+  const head=raw[hi].map(v=>String(v??'').trim());const col={};for(const[k,re]of Object.entries(IMP_COLS)){const i=head.findIndex((h,j)=>h&&re.test(h)&&!Object.values(col).includes(j)&&!(k==='paid'&&IMP_COLS.method.test(h)));if(i>=0)col[k]=i}
+  const ppl=+cfg().pricePerLoad||200,dryP=+(svcList().find(s=>s.id==='dryer')?.price??50);const seen=new Set();
+  const out=raw.slice(hi+1).filter(r=>r&&r.some(v=>v!=null&&v!=='')).map((r,i)=>{const g=k=>col[k]==null?null:r[col[k]];
+    let num=g('number');num=num==null?'':typeof num==='number'&&Number.isInteger(num)?String(num):String(num).trim();
+    const name=String(g('name')??'').trim(),loads=Math.max(0,Math.floor(+g('loads')||0)),dryer=Math.max(0,Math.floor(+g('dryer')||0)),date=impDate(g('date'));
+    const total=P(C(ppl)*loads+C(dryP)*dryer);const paidRaw=g('paid');const paid=col.paid==null?null:Math.max(0,+String(paidRaw??0).replace(/[^\d.]/g,'')||0);
+    const mth=String(g('method')??'').trim();const method=METHODS.find(m=>m.toLowerCase()===mth.toLowerCase())||(mth?'Other':null);const pk=g('picked');
+    const row={line:hi+i+2,num,name,loads,dryer,date,total,paid,method,picked:pk==null?null:/^(y|yes|true|1|picked|delivered|claimed)/i.test(String(pk)),issues:[]};
+    if(!num)row.issues.push('no laundry number');else if(num.length>30)row.issues.push('number too long');if(!date)row.issues.push('no date');else if(date>today())row.issues.push('date is in the future');if(total<=0)row.issues.push('no loads');
+    if(num&&seen.has(numKey(num)))row.issues.push('repeated in this file');if(num)seen.add(numKey(num));
+    row.dup=!!(num&&numUsed(num));if(paid!=null&&C(paid)>C(total)&&total>0)row.warn=`paid ${peso(paid)} is more than ${peso(total)}; will record ${peso(total)}`;return row});
+  return{col,rows:out,ppl,dryP}}
+async function importRows(R,opt,onProgress){const res={added:0,dup:[],failed:[],customers:0};const byName=new Map(S.customers.map(c=>[String(c.name).trim().toLowerCase(),c]));
+  const ok=R.rows.filter(r=>!r.issues.length&&!r.dup);
+  for(const[i,r]of ok.entries()){onProgress?.(i,ok.length);
+    try{const key=numKey(r.num);const at=new Date(`${r.date}T12:00`);const iso=at.toISOString();const nowI=nowISO();
+      let cu=r.name?byName.get(r.name.toLowerCase()):null,newCust=null;if(r.name&&!cu){const id=uid('cus');newCust={customerId:id,name:r.name,contactNumber:'',address:'',customerType:'Regular',createdAt:iso,createdBy:'Owner (import)'};cu=newCust;byName.set(r.name.toLowerCase(),cu)}
+      const paid=r.paid==null?(opt.assumePaid?r.total:0):Math.min(r.paid,r.total);const ps=payState(r.total,paid);const picked=r.picked==null?opt.picked:r.picked;
+      const sv=r.dryer?[{id:'dryer',name:'Additional Dryer',price:R.dryP,qty:r.dryer}]:[];
+      const o={orderId:uid('ord'),laundryNumber:r.num,numberKey:key,customerId:cu?(cu.customerId||cu._id):null,customerNameSnapshot:r.name||'Walk-in customer',customerType:cu?'Regular':'Walk-in',contactNumber:cu?.contactNumber||'',address:cu?.address||'',loads:r.loads,pricePerLoad:R.ppl,standardSubtotal:P(C(R.ppl)*r.loads),additionalDryer:!!r.dryer,dryerCount:r.dryer,dryerUnitPrice:r.dryer?R.dryP:0,additionalDryerPrice:P(C(R.dryP)*r.dryer),services:sv,otherServicesTotal:0,additionalItems:[],itemsTotal:0,totalAmount:r.total,totalPaid:P(C(paid)),...ps,open:C(ps.remainingBalance)>0,status:'Active',delivered:picked,...(picked?{deliveredAt:iso,deliveredDate:r.date,deliveredBy:'Owner'}:{}),remarks:'Imported from '+opt.file,receivedAt:iso,receivedDate:r.date,createdBy:'Owner',createdById:'owner',updatedAt:nowI,backdated:true,enteredAt:nowI};
+      const w=await S.store.createUnique('orders/'+key,o);if(w!=='ok'){res.dup.push(r.num);continue}
+      if(newCust){await S.store.set('customers/'+newCust.customerId,newCust);res.customers++}
+      if(C(paid)>0){const pid=uid('pay');await S.store.set('payments/'+pid,{paymentId:pid,orderId:o.orderId,laundryNumber:r.num,customerId:o.customerId,customerName:o.customerNameSnapshot,amount:P(C(paid)),paymentMethod:r.method||opt.method,referenceNumber:'',paidAt:iso,paidDate:r.date,orderReceivedDate:r.date,recordedBy:'Owner',recordedById:'owner',recordedAt:nowI,remarks:'Imported from '+opt.file+(r.method?'':' (payment method not in file)'),voided:false})}
+      res.added++}catch(e){res.failed.push(r.num+': '+fbErr(e))}}
+  onProgress?.(ok.length,ok.length);
+  await audit('Past job orders imported','laundryOrders/import',null,{file:opt.file,added:res.added,skippedAlreadyUsed:res.dup.concat(R.rows.filter(r=>r.dup).map(r=>r.num)),customers:res.customers,failed:res.failed.length});return res}
+function importCard(el){let R=null,file='';
+  el.innerHTML=`<h2>Import past job orders</h2><p class="mut small">Upload an Excel (.xlsx) or CSV file with one job order per row. Columns are found by their headings: <b>number</b>, <b>customer name</b>, <b>loads</b>, <b>date</b>, and optionally <b>amount paid</b>, <b>dryer</b>, <b>payment method</b>, <b>picked up</b>. Totals use today's prices (${peso(cfg().pricePerLoad)} a load${svcList().some(s=>s.id==='dryer')?', '+peso(svcList().find(s=>s.id==='dryer').price)+' a dryer run':''}). Numbers already in the app are skipped.</p>
+   <label class="btn" style="cursor:pointer">${ic('plus',18)}Choose file<input type="file" id="imF" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none"></label> <span class="mut small" id="imN"></span>
+   <p class="err" id="imE"></p><div id="imP"></div>`;
+  const preview=()=>{const ok=R.rows.filter(r=>!r.issues.length&&!r.dup),dups=R.rows.filter(r=>r.dup),bad=R.rows.filter(r=>r.issues.length);const hasPaid=R.col.paid!=null,hasMethod=R.col.method!=null,hasPicked=R.col.picked!=null;
+    $('#imP').innerHTML=`<div class="kpis" style="margin:10px 0">${kpi('Ready to import',ok.length,ok.reduce((s,r)=>s+r.loads,0)+' loads','g')}${kpi('Sales',pesoC(ok.reduce((s,r)=>s+C(r.total),0)))}${kpi('Already in the app',dups.length,'will be skipped')}${kpi('Need fixing',bad.length,'will be skipped',bad.length?'r':'')}</div>
+     <div class="row" style="margin-bottom:10px">${hasPaid?'':`<label class="tg"><input type="checkbox" id="imAP" checked> No amount column — mark all as paid in full</label>`}${hasMethod?'':`<label class="f inline">Payment method for these rows<select id="imM" style="width:auto">${METHODS.map(m=>`<option>${m}</option>`).join('')}</select></label>`}${hasPicked?'':`<label class="tg"><input type="checkbox" id="imPU" checked> Already picked up</label>`}</div>
+     <div class="scroll" style="max-height:360px;overflow:auto"><table class="t"><thead><tr><th>Row</th><th>No.</th><th>Date</th><th>Customer</th><th class="num">Loads</th><th class="num">Dryer</th><th class="num">Total</th><th class="num">Paid</th><th>Status</th></tr></thead><tbody>${R.rows.slice(0,500).map(r=>`<tr class="${r.issues.length||r.dup?'void':''}"><td class="mut">${r.line}</td><td class="lno">${esc(r.num)}</td><td>${esc(r.date?fmtDate(r.date):'—')}</td><td>${esc(r.name||'Walk-in')}</td><td class="num">${r.loads}</td><td class="num">${r.dryer||''}</td><td class="num">${peso(r.total)}</td><td class="num">${r.paid==null?'—':peso(r.paid)}</td><td>${r.issues.length?`<span class="st-bad small">${esc(r.issues.join(', '))}</span>`:r.dup?'<span class="mut small">already in the app</span>':r.warn?`<span class="st-warn small">${esc(r.warn)}</span>`:'<span class="st-ok small">OK</span>'}</td></tr>`).join('')}</tbody></table></div>
+     <div class="row" style="margin-top:12px"><button class="btn go" id="imGo" ${ok.length?'':'disabled'}>Import ${ok.length} job order${ok.length==1?'':'s'}</button><span class="mut small" id="imS"></span></div>`;
+    $('#imGo').onclick=async()=>{const b=$('#imGo');b.disabled=true;const opt={file,assumePaid:$('#imAP')?$('#imAP').checked:true,method:$('#imM')?.value||'Cash',picked:$('#imPU')?$('#imPU').checked:true};
+      const r=await importRows(R,opt,(i,n)=>{$('#imS').textContent=`Saving ${Math.min(i+1,n)} of ${n}…`});
+      $('#imS').textContent='';$('#imP').innerHTML=`<p class="hint ok" style="font-size:16px">Imported ${r.added} job order${r.added==1?'':'s'}${r.customers?` and ${r.customers} new customer${r.customers==1?'':'s'}`:''}.</p>${r.dup.length?`<p class="hint warn">Skipped (number already used): ${esc(r.dup.join(', '))}</p>`:''}${r.failed.length?`<p class="hint bad">Not saved: ${esc(r.failed.join('; '))}</p>`:''}`;$('#imN').textContent='';$('#imF').value='';toast(`Imported ${r.added} job orders`,'good')}};
+  $('#imF').onchange=async e=>{const f=e.target.files[0];$('#imE').textContent='';$('#imP').innerHTML='';if(!f)return;file=f.name;$('#imN').textContent=f.name;
+    try{const raw=/\.csv$/i.test(f.name)||f.type==='text/csv'?readCsv(await f.text()):await readXlsx(await f.arrayBuffer());R=impRows(raw);if(!R.rows.length)throw new Error('No rows found under the heading row.');
+      const miss=['name','loads','date'].filter(k=>R.col[k]==null);if(miss.includes('date')||miss.includes('loads'))throw new Error('Missing a '+miss.filter(m=>m!=='name').join(' and ')+' column.');preview()}
+    catch(x){$('#imE').textContent=x.message||String(x)}}}
 
 /* ----- audit (owner) ----- */
 const AU={from:addDays(today(),-6),to:today(),q:''};
