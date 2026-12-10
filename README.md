@@ -12,11 +12,11 @@ After signing in, each person picks their name on the **"Who's working?"** scree
 
 | | Staff | Owner |
 |---|---|---|
-| Menu | Job Orders, Customers, Products | Dashboard, Reports |
-| Job orders | Add laundry, mark paid, mark delivered | Also edit and remove (from the job order card, or via Dashboard → Job orders) |
+| Menu | Job Orders, Customers, Products | Dashboard, Reports; **Job orders** group (Job orders, Unpaid, Payments, All records); **Manage shop** (Products & stock, Customers); **Settings** (Settings, Audit log) |
+| Job orders | Add laundry, mark paid, mark delivered | Also edit and remove |
 | Customers | View the list and history | Add and edit |
 | Products | View prices and stock | Add and edit products and prices, set stock, **+ Stock** when deliveries arrive |
-| Dashboard and Reports | — | Yes. Dashboard → **Manage** also opens Products & stock, Customers, Unpaid list, All records, Payments, Settings and Audit log |
+| Dashboard and Reports | — | Yes |
 
 Owner access lasts 12 hours, or until **Owner → Leave owner access**. If staff tap an owner-only action (e.g. Edit on a job order), the app asks for the owner password for that one action.
 
@@ -44,7 +44,7 @@ Owner access lasts 12 hours, or until **Owner → Leave owner access**. If staff
 - **Payments happen on the job order card.** **Mark paid** takes the full balance (Cash, GCash, Maya, Bank Transfer or Other, with an optional reference number). "Customer paying only part?" records a partial amount. Each payment is its own record. Payments are never overwritten or deleted, only cancelled with a reason.
 - **Edit / Remove job orders (owner).** Edit changes the name, loads, dryer runs, products and note, and links to changing the laundry number. Remove takes the order out of the job orders, receivables and totals, and cancels its payments. It stays in All Records as *Removed*, with the reason in the audit log.
 - **Products & stock.** Lists products and add-ons (dryer, and others such as folding) with prices and stock. New prices apply to new job orders only.
-- **Side menu** starts collapsed to icons. ☰ expands it, and the setting is remembered. On phones, staff get a bottom bar (Orders, Add, Customers, Products); the owner gets Dashboard and Reports.
+- **Side menu** starts collapsed to icons. ☰ expands it, and the setting is remembered. On phones, staff get a bottom bar (Orders, Add, Customers, Products); the owner gets Dashboard, Reports and More (the grouped menu).
 - **Works offline** (hosted Firebase version). With no internet, staff keep adding orders, taking payments and marking deliveries. A banner shows how many changes are waiting, and everything uploads automatically when the connection is back. The app also *opens* without internet once it has been opened online on that device.
 - **Accounts receivable, customers (with an optional address), reports and daily closing, CSV export, thermal receipts, audit log**: as before.
 

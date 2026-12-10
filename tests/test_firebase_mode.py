@@ -37,7 +37,7 @@ async def main():
     await switch_user(pg);await pg.click('.owner-btn');await pg.click('#lkGo');await pg.wait_for_selector('#obP')
     await pg.fill('#obP','wrong');await pg.click('#obf button.pri');await pg.wait_for_timeout(200);check('wrong owner password',await pg.text_content('#obX'),'Wrong password.')
     await pg.fill('#obP','ownerpw');await pg.click('#obf button.pri');await pg.wait_for_selector('#kDay')
-    check('owner menu: Dashboard, Reports',await pg.evaluate("[...document.querySelectorAll('.nav a')].map(a=>a.dataset.h)"),['dashboard','reports'])
+    check('owner menu groups',await pg.evaluate("[...document.querySelectorAll('.nav a')].map(a=>a.dataset.h)"),['dashboard','reports','today','receivables','payments','records','products','customers','owner','audit'])
     await pg.goto(INDEX+'#products');await pg.wait_for_selector('#sList [data-el]');await pg.click('#sList [data-el]');await pg.wait_for_selector('#spP');await pg.fill('#spP','220');await pg.click('#spf button.go');await pg.wait_for_timeout(300)
     check('owner price change; old order keeps 200',(await pg.evaluate("__LT.S.config.pricePerLoad"),await pg.evaluate("__LT.S.recent.find(o=>o.laundryNumber==='0088').pricePerLoad")),(220,200))
     await staff_login(pg,'Ben')

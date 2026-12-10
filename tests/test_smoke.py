@@ -24,7 +24,7 @@ async def main():
     if await pg.locator('#askOk').count(): await pg.click('#askOk')
     # TEST 7: price change keeps old orders
     await owner_login(pg)
-    check('owner menu shows only Dashboard and Reports',await pg.evaluate("[...document.querySelectorAll('.nav a')].map(a=>a.dataset.h)"),['dashboard','reports'])
+    check('owner menu groups',await pg.evaluate("[...document.querySelectorAll('.nav a,.nav .sep')].map(a=>a.dataset.h||a.textContent)"),['dashboard','reports','Job orders','today','receivables','payments','records','Manage shop','products','customers','Settings','owner','audit'])
     await pg.goto(LOCAL+'#products');await pg.wait_for_selector('#sList [data-el]');await pg.click('#sList [data-el]')
     await pg.wait_for_selector('#spP');await pg.fill('#spP','220');await pg.click('#spf button.go');await pg.wait_for_timeout(250)
     check('TEST 7: price now 220, old order still 600',(await pg.evaluate("__LT.S.config.pricePerLoad"),await pg.evaluate("__LT.S.recent.find(o=>o.laundryNumber==='0086').standardSubtotal")),(220,600))

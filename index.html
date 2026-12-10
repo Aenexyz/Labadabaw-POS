@@ -51,9 +51,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system
 .menu-btn{display:inline-flex}
 .app.navmini{grid-template-columns:76px minmax(0,1fr)}
 .app.navmini .brand>div,.app.navmini .nav a span,.app.navmini .nav .sep,.app.navmini .side .foot{display:none}
+.app.navmini .nav .sep{display:block;font-size:0;padding:0;height:1px;background:#ffffff2e;margin:10px 12px}
 .app.navmini .nav a{justify-content:center;padding:10px 0}.app.navmini .brand{justify-content:center;padding:4px 0 16px}.app.navmini .side{padding:16px 10px}
 .scrim{display:none;position:fixed;inset:0;background:#0009;z-index:40}
-@media(max-width:900px){.app.navmini{grid-template-columns:1fr}.app.navmini .brand>div{display:block}.app.navmini .nav a span{display:inline}.app.navmini .nav .sep,.app.navmini .side .foot{display:block}.app.navmini .nav a{justify-content:flex-start;padding:10px 12px}.app.navmini .brand{justify-content:flex-start;padding:4px 8px 16px}.app.navmini .side{padding:16px 12px}.top h1 small{display:none}.app{grid-template-columns:1fr}.side{position:fixed;left:0;top:0;bottom:0;width:264px;z-index:50;transform:translateX(-100%);transition:transform .2s}.side.open{transform:none}.scrim.open{display:block}.top .who span{display:none}}
+@media(max-width:900px){.app.navmini .nav .sep{font-size:12px;height:auto;background:none;padding:14px 12px 4px;margin:0}.app.navmini{grid-template-columns:1fr}.app.navmini .brand>div{display:block}.app.navmini .nav a span{display:inline}.app.navmini .nav .sep,.app.navmini .side .foot{display:block}.app.navmini .nav a{justify-content:flex-start;padding:10px 12px}.app.navmini .brand{justify-content:flex-start;padding:4px 8px 16px}.app.navmini .side{padding:16px 12px}.top h1 small{display:none}.app{grid-template-columns:1fr}.side{position:fixed;left:0;top:0;bottom:0;width:264px;z-index:50;transform:translateX(-100%);transition:transform .2s}.side.open{transform:none}.scrim.open{display:block}.top .who span{display:none}}
 .banner{padding:10px max(2.5vw,14px);font-size:14px;background:var(--asoft);color:var(--amber);font-weight:600}
 .banner.note{background:var(--bsoft);color:var(--bdeep)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
@@ -194,7 +195,7 @@ code.j{font-size:12px;overflow-wrap:anywhere;color:var(--mut)}
 .paygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;margin:10px 0}
 .paygrid button{min-height:58px;font-size:17px}.paygrid button.on{border:2px solid #16a34a;background:var(--gsoft);color:var(--green)}
 .bnav{display:none}
-@media(max-width:900px){.bnav.two{grid-template-columns:1fr 1fr}}
+@media(max-width:900px){.bnav.three{grid-template-columns:repeat(3,1fr)}}
 .owner-btn{background:#0d2f6e;color:#fff;border-color:#0d2f6e}.owner-btn.on{background:#1b5fd9!important;color:#fff!important}
 @media(max-width:900px){.bnav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);z-index:30;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}.bnav a,.bnav button{display:grid;justify-items:center;gap:2px;font-size:12px;font-weight:700;color:var(--mut);text-decoration:none;background:none;border:0;font-family:inherit;min-height:54px;align-content:center;cursor:pointer;border-radius:12px}.bnav a.on{color:var(--blue);background:var(--bsoft)}.bnav a.add,.bnav a.add.on{color:#fff;background:#16a34a}.main{padding-bottom:110px}.toast{bottom:92px}}
 .nf{max-width:780px}
@@ -460,13 +461,13 @@ function renderLock(){
 }
 
 const NAV_STAFF=[['today','Job Orders','list'],['customers','Customers','users'],['products','Products','box']];
-const NAV_OWNER=[['dashboard','Dashboard','grid'],['reports','Reports','chart']];
+const NAV_OWNER=[['dashboard','Dashboard','grid'],['reports','Reports','chart'],['sep','Job orders'],['today','Job orders','list'],['receivables','Unpaid','ar'],['payments','Payments','cash'],['records','All records','receipt'],['sep','Manage shop'],['products','Products & stock','box'],['customers','Customers','users'],['sep','Settings'],['owner','Settings','gear'],['audit','Audit log','shield']];
 function renderApp(){
   const mini=ls.get('lt_nav')!=='open';const own=isRoleOwner();const NAV=own?NAV_OWNER:NAV_STAFF;
   root.innerHTML=`<div class="app${mini?' navmini':''}"><aside class="side" id="side"><div class="brand">${LOGO}<div>Laundry Tracker<small id="bizName"></small></div></div><nav class="nav">${NAV.map(([h,l,i])=>h==='sep'?`<div class="sep">${l}</div>`:`<a href="#${h}" data-h="${h}" title="${l}">${ic(i)}<span>${l}</span></a>`).join('')}</nav><div class="foot" id="sideFoot"></div></aside><div class="scrim" id="scrim"></div>
-  <div><header class="top"><button class="btn sm menu-btn" id="menuBtn" aria-label="Show or hide the menu">${ic('menu')}</button><h1 id="ttl"></h1><span id="ownBadge"></span><button class="btn sm who" id="whoBtn">${ic('user')}<span id="whoName"></span></button></header><div id="banner"></div><main class="main" id="main"></main></div><nav class="bnav ${own?'two':''}" aria-label="Quick menu">${own?`<a href="#dashboard" data-h="dashboard">${ic('grid',22)}Dashboard</a><a href="#reports" data-h="reports">${ic('chart',22)}Reports</a>`:`<a href="#today" data-h="today">${ic('list',22)}Orders</a><a href="#new" class="add" data-h="new">${ic('plus',22)}Add</a><a href="#customers" data-h="customers">${ic('users',22)}Customers</a><a href="#products" data-h="products">${ic('box',22)}Products</a>`}</nav></div>`;
+  <div><header class="top"><button class="btn sm menu-btn" id="menuBtn" aria-label="Show or hide the menu">${ic('menu')}</button><h1 id="ttl"></h1><span id="ownBadge"></span><button class="btn sm who" id="whoBtn">${ic('user')}<span id="whoName"></span></button></header><div id="banner"></div><main class="main" id="main"></main></div><nav class="bnav ${own?'three':''}" aria-label="Quick menu">${own?`<a href="#dashboard" data-h="dashboard">${ic('grid',22)}Dashboard</a><a href="#reports" data-h="reports">${ic('chart',22)}Reports</a><button type="button" id="bMore">${ic('menu',22)}More</button>`:`<a href="#today" data-h="today">${ic('list',22)}Orders</a><a href="#new" class="add" data-h="new">${ic('plus',22)}Add</a><a href="#customers" data-h="customers">${ic('users',22)}Customers</a><a href="#products" data-h="products">${ic('box',22)}Products</a>`}</nav></div>`;
   const side=$('#side'),scrim=$('#scrim');const tog=o=>{side.classList.toggle('open',o);scrim.classList.toggle('open',o)};
-  $('#menuBtn').onclick=()=>{if(innerWidth>900){const a=$('.app');a.classList.toggle('navmini');ls.set('lt_nav',a.classList.contains('navmini')?'mini':'open')}else tog(true)};scrim.onclick=()=>tog(false);$$('.nav a').forEach(a=>a.addEventListener('click',()=>tog(false)));
+  $('#bMore')&&($('#bMore').onclick=()=>tog(true));$('#menuBtn').onclick=()=>{if(innerWidth>900){const a=$('.app');a.classList.toggle('navmini');ls.set('lt_nav',a.classList.contains('navmini')?'mini':'open')}else tog(true)};scrim.onclick=()=>tog(false);$$('.nav a').forEach(a=>a.addEventListener('click',()=>tog(false)));
   $('#whoBtn').onclick=async()=>{if(await ask(isRoleOwner()?'Leave owner access?':'Switch user?','Goes back to the "Who\'s working?" screen.',{ok:isRoleOwner()?'Leave owner access':'Switch user'})){audit('Staff signed out','staff/'+me().id,null,null);ME=null;ownerLock();ls.set('lt_staff','');S.screen='';decide()}};
 }
 addEventListener('offline',()=>{S.wasOffline=true;if(S.screen==='app')chrome()});
@@ -528,9 +529,7 @@ V.dashboard={title:'Dashboard',owner:true,mount(el){
   <div class="card" style="margin-bottom:14px"><div class="ch"><h2 id="dDayH"></h2></div><div class="kpis" id="kDay"></div></div>
   <div class="card"><div class="ch"><h2 id="dWkH"></h2><a class="lnk" href="#reports">Full report →</a></div><div class="kpis" id="kWk"></div><h3 class="sec">Day by day</h3><div class="bars wk" id="dWk"></div></div>
   <div class="g2"><div class="card"><div class="ch"><h2>Unpaid right now</h2><a class="lnk" href="#receivables">See list</a></div><div id="dAR"></div></div><div class="card"><div class="ch"><h2>Stock</h2><a class="lnk" href="#products">Products &amp; stock</a></div><div id="dStock"></div></div></div>
-  <div class="card" style="margin-top:14px"><h2>Manage</h2><div class="qa">
-   <a class="btn big" href="#products">${ic('box')}Products &amp; stock</a><a class="btn big" href="#customers">${ic('users')}Customers</a><a class="btn big" href="#today">${ic('list')}Job orders</a><a class="btn big" href="#receivables">${ic('ar')}Unpaid list</a>
-   <a class="btn big" href="#records">${ic('receipt')}All records</a><a class="btn big" href="#payments">${ic('cash')}Payments</a><a class="btn big" href="#owner">${ic('gear')}Settings</a><a class="btn big" href="#audit">${ic('shield')}Audit log</a></div></div>`;
+`;
   $('#dDate',el).onchange=e=>{DS.date=e.target.value||today();V.dashboard.update()}},
  async update(){const d=DS.date,t=++DS.tok;const[wa,wb]=weekOf(d);const{ords,pays}=await rangeData(wa,wb);if(t!==DS.tok||cur!==V.dashboard)return;
   const zd=summarize(ords.filter(o=>o.receivedDate===d),pays.filter(p=>p.paidDate===d),d,d),zw=summarize(ords,pays,wa,wb),ar=arStats();
