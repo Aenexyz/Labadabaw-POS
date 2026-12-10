@@ -3,7 +3,7 @@ from playwright.async_api import async_playwright
 import os
 INDEX='file://'+os.path.abspath(os.path.join(os.path.dirname(__file__),'..','index.html'))
 CHROME=os.environ.get('CHROME') or None  # path to Chrome/Chromium; None = Playwright's bundled browser
-URL=INDEX
+URL=INDEX+'?mode=local'
 async def main():
   async with async_playwright() as p:
     b=await p.chromium.launch(executable_path=CHROME,args=['--no-sandbox'])

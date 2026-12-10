@@ -1,0 +1,83 @@
+rules_version = '2';
+
+// Laundry Tracker — Firestore security rules.
+// Paste this whole file into Firebase console → Firestore Database → Rules → Publish.
+//
+// EDIT THIS FIRST: put the owner's sign-in email (lowercase) in the list below.
+// Shop/staff accounts are NOT listed here: the owner adds them inside the app
+// (Settings → Sign-in accounts), which saves them in access/main.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function ownerEmails() { return ['owner@example.com']; }
+
+    function signedIn() { return request.auth != null && request.auth.token.email != null; }
+    function email() { return request.auth.token.email.lower(); }
+    function isOwner() { return signedIn() && email() in ownerEmails(); }
+    function isStaff() {
+      return isOwner() || (signedIn()
+        && exists(/databases/$(database)/documents/access/main)
+        && email() in get(/databases/$(database)/documents/access/main).data.staffEmails);
+    }
+    // true when an update changes only the listed fields
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // Shop settings, prices, allowed accounts and staff names: owner only.
+    match /config/{id} { allow read: if isStaff(); allow write: if isOwner(); }
+    match /access/{id} { allow read: if isStaff(); allow write: if isOwner(); }
+    match /staff/{id}  { allow read: if isStaff(); allow write: if isOwner(); }
+
+    // Staff may add new products; only the owner changes prices or removes them.
+    match /products/{id} {
+      allow read, create: if isStaff();
+      allow update, delete: if isOwner();
+    }
+
+    match /customers/{id} {
+      allow read, create, update: if isStaff();
+      allow delete: if isOwner();
+    }
+
+    // Job orders. The document id is the laundry number key, so a number can
+    // only be taken once. Staff may only record payment totals and delivery;
+    // editing charges, renumbering and voiding are owner-only.
+    match /orders/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff()
+        && request.resource.data.status == 'Active'
+        && request.resource.data.numberKey == id;
+      allow update: if isOwner() || (isStaff() && onlyChanges([
+        'totalPaid', 'remainingBalance', 'paymentStatus', 'open', 'updatedAt',
+        'delivered', 'deliveredAt', 'deliveredDate', 'deliveredBy']));
+      allow delete: if isOwner();
+    }
+
+    // Payments are never edited or deleted. The owner may only mark one voided.
+    match /payments/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff()
+        && request.resource.data.voided == false
+        && request.resource.data.amount > 0;
+      allow update: if isOwner()
+        && onlyChanges(['voided', 'voidReason', 'voidedBy', 'voidedAt']);
+      allow delete: if false;
+    }
+
+    // Daily closings: staff close a day; only the owner re-closes.
+    match /closings/{id} {
+      allow read, create: if isStaff();
+      allow update: if isOwner();
+      allow delete: if false;
+    }
+
+    // Audit log: write-once, readable by the owner.
+    match /auditLogs/{id} {
+      allow read: if isOwner();
+      allow create: if isStaff();
+      allow update, delete: if false;
+    }
+  }
+}

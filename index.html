@@ -210,6 +210,10 @@ const nowISO=()=>new Date().toISOString();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const clean=d=>{const o=JSON.parse(JSON.stringify(d));delete o._id;return o};
 const LIMIT=1000;
+/* Firebase: used when the app runs outside claude.ai (e.g. GitHub Pages). These values are public by design;
+   access is controlled by Firebase Authentication + firestore.rules. */
+const FIREBASE_CONFIG={apiKey:"AIzaSyBdAWqViIIM8pN2pvu2u7Fw8lOuax3APo8",authDomain:"labadabaw-pos.firebaseapp.com",projectId:"labadabaw-pos",storageBucket:"labadabaw-pos.firebasestorage.app",messagingSenderId:"680697748614",appId:"1:680697748614:web:cc47b69cba0873dbd58507"};
+const FB_VER='12.19.0',FB_WINDOW_DAYS=21;let FB=null;
 const METHODS=['Cash','GCash','Maya','Bank Transfer','Other'];
 /* laundry number -> database key; keeps the exact text in the order, compares case-insensitively */
 const numKey=n=>'n_'+[...String(n).trim().toUpperCase()].map(ch=>/[A-Z0-9_-]/.test(ch)?ch:'~'+ch.codePointAt(0).toString(16)+'.').join('');
@@ -244,6 +248,7 @@ class Cloud{constructor(db){this.db=db;this.kind='cloud'}
   update(p,d){return retry(()=>this.db.doc(p).update(clean(d)))}
   del(p){return retry(()=>this.db.doc(p).delete())}
   /* lease the number's slot so two devices can't both take it */
+  async createUnique(p,d){const r=await this.claim(p,TAB+uid('h'));if(r==='ok')await this.set(p,d);return r}
   async claim(p,holder){const ref=this.db.doc(p);for(let i=0;i<8;i++){const r=await retry(()=>ref.acquire({holder,ttlMs:4000}));if(r.acquired){const s=await retry(()=>ref.get());return s.exists&&s.data().orderId?'dup':'ok'}await sleep(900)}return'busy'}
 }
 const cmp=(a,op,b)=>op==='=='?a===b:op==='!='?a!==b:op==='<'?a<b:op==='<='?a<=b:op==='>'?a>b:op==='>='?a>=b:op==='in'?b.includes(a):true;
@@ -258,16 +263,31 @@ class Local{constructor(){this.kind='local';this.k='laundry-tracker-local-v1';tr
   async update(p,d){const[c,i]=this.sp(p);if(!this.d[c]?.[i])throw{code:'invalid_argument',message:'Record not found'};Object.assign(this.d[c][i],clean(d));this.save()}
   async del(p){const[c,i]=this.sp(p);if(this.d[c])delete this.d[c][i];this.save()}
   async claim(p){const v=await this.get(p);return v&&v.orderId?'dup':'ok'}
+  async createUnique(p,d){const r=await this.claim(p);if(r==='ok')await this.set(p,d);return r}
+}
+const fbErr=e=>({'permission-denied':'This account is not allowed to do that.','unavailable':'No internet connection right now.'})[e?.code]||e?.message||String(e);
+class Fire{constructor(F,db){this.F=F;this.db=db;this.kind='firebase'}
+  q(col,o={}){const F=this.F,c=[];for(const[f,op,v]of o.where||[])c.push(F.where(f,op,v));if(o.orderBy)c.push(F.orderBy(o.orderBy,o.dir||'asc'));if(o.limit)c.push(F.limit(o.limit));return F.query(F.collection(this.db,col),...c)}
+  watch(col,o,cb,err){return this.F.onSnapshot(this.q(col,o),s=>cb(s.docs.map(d=>({...d.data(),_id:d.id})),s.metadata),err)}
+  async query(col,o){const s=await this.F.getDocs(this.q(col,o));return s.docs.map(d=>({...d.data(),_id:d.id}))}
+  async get(p){const s=await this.F.getDoc(this.F.doc(this.db,p));return s.exists()?{...s.data(),_id:s.id}:null}
+  set(p,d){return this.F.setDoc(this.F.doc(this.db,p),clean(d))}
+  update(p,d){return this.F.updateDoc(this.F.doc(this.db,p),clean(d))}
+  del(p){return this.F.deleteDoc(this.F.doc(this.db,p))}
+  /* transaction: the laundry number is saved only if no other order holds it */
+  createUnique(p,d){const ref=this.F.doc(this.db,p);return this.F.runTransaction(this.db,async tx=>{const s=await tx.get(ref);if(s.exists()&&s.data().orderId)return'dup';tx.set(ref,clean(d));return'ok'})}
 }
 
 /* ---------- state ---------- */
-const S={store:null,recent:[],open:[],pending:[],payments:[],customers:[],products:[],staff:[],configRows:[],closings:[],fresh:{},config:null,screen:'',dl:null,readonly:false};
+const S={_store:null,ownerStore:null,user:null,ownerUser:false,denied:false,winFrom:'',accessRows:[],access:null,unsubs:[],recent:[],open:[],pending:[],payments:[],customers:[],products:[],staff:[],configRows:[],closings:[],fresh:{},config:null,screen:'',dl:null,readonly:false};
+Object.defineProperty(S,'store',{get(){return S.ownerStore&&Date.now()<ownerUntil?S.ownerStore:S._store},set(v){S._store=v}});
 let ORD=new Map(),CUS=new Map();
-function rebuild(){ORD=new Map();for(const o of [...S.recent,...S.open,...S.pending])if(o.orderId)ORD.set(o.orderId,o);CUS=new Map(S.customers.map(c=>[c.customerId||c._id,c]));S.config=S.configRows.find(r=>r._id==='main')||null}
+function rebuild(){ORD=new Map();for(const o of [...S.recent,...S.open,...S.pending])if(o.orderId)ORD.set(o.orderId,o);CUS=new Map(S.customers.map(c=>[c.customerId||c._id,c]));S.config=S.configRows.find(r=>r._id==='main')||null;S.access=S.accessRows.find(r=>r._id==='main')||null;S.ownerUser=!!(S.user&&(S.config?.ownerEmails||[]).includes(String(S.user.email||'').toLowerCase()))}
 const orders=()=>[...ORD.values()];
 const active=o=>o.status!=='Void';
 const isDel=o=>o.delivered===true;
-const recentFull=()=>S.recent.length<LIMIT, payFull=()=>S.payments.length<LIMIT;
+/* is the loaded window complete back to date a? (Firebase loads only recent weeks to stay in the free quota) */
+const covO=a=>S.recent.length<LIMIT&&(!S.winFrom||(!!a&&a>=S.winFrom)), covP=a=>S.payments.length<LIMIT&&(!S.winFrom||(!!a&&a>=S.winFrom));
 const arList=()=>orders().filter(o=>active(o)&&C(o.remainingBalance)>0);
 const activeProducts=()=>S.products.filter(p=>p.isActive!==false).sort((a,b)=>String(a.productName).localeCompare(b.productName));
 const activeStaff=()=>S.staff.filter(s=>s.isActive!==false).sort((a,b)=>String(a.staffName).localeCompare(b.staffName));
@@ -278,7 +298,8 @@ const numUsed=(n,except)=>orders().find(o=>o.numberKey===numKey(n)&&o.orderId!==
 /* ---------- session: staff + owner ---------- */
 let ME=null;try{ME=JSON.parse(ls.get('lt_staff'))}catch{}
 const me=()=>ME||{id:'',name:'Unknown'};
-let ownerUntil=0;const isOwner=()=>Date.now()<ownerUntil;
+let ownerUntil=0;const isOwner=()=>S.ownerUser||Date.now()<ownerUntil;
+function ownerLock(){ownerUntil=0;if(S.ownerStore){S.ownerStore=null;FB?.Au.signOut(FB.oauth).catch(()=>{})}}
 async function hashPin(pin,salt){const b=new TextEncoder().encode(salt+':'+pin);try{const h=await crypto.subtle.digest('SHA-256',b);return[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch{let h=2166136261;for(const c of b)h=Math.imul(h^c,16777619)>>>0;return'f'+h.toString(16)}}
 async function pinOk(pin,which='owner'){const c=cfg();const h=which==='owner'?c.ownerPinHash:c.staffPinHash;return!!h&&(await hashPin(String(pin),c.pinSalt||''))===h}
 
@@ -286,6 +307,7 @@ async function pinOk(pin,which='owner'){const c=cfg();const h=which==='owner'?c.
 let auditBuf=null,auditQ=Promise.resolve();
 function audit(action,record,oldV,newV){
   const e={logId:uid('log'),action,affectedRecord:record,oldValues:oldV??null,newValues:newV??null,performedBy:me().name,staffId:me().id,ownerMode:isOwner(),timestamp:nowISO()};
+  if(S._store?.kind==='firebase'){auditQ=auditQ.then(()=>S.store.set('auditLogs/'+e.logId,{...e,date:today()})).catch(err=>{console.warn('audit',err);toast('Audit log could not be written: '+fbErr(err),'bad')});return auditQ}
   auditQ=auditQ.then(async()=>{const d=today();
     if(!auditBuf||auditBuf.date!==d){auditBuf={date:d,part:0,entries:[]};const ex=await S.store.get('audit/'+d+'_'+TAB+'_0').catch(()=>null);if(ex)auditBuf.entries=[...(ex.entries||[])]}
     while(auditBuf.entries.length>=400){auditBuf.part++;const ex=await S.store.get('audit/'+d+'_'+TAB+'_'+auditBuf.part).catch(()=>null);auditBuf.entries=ex?[...(ex.entries||[])]:[]}
@@ -302,8 +324,18 @@ function modal(html,{wide,onClose}={}){const ov=document.createElement('div');ov
   ov.addEventListener('click',e=>{if(e.target===ov||e.target.closest('[data-close]'))close()});setTimeout(()=>ov.querySelector('[autofocus],input:not([type=checkbox]),select,textarea')?.focus(),30);return{el:ov.firstElementChild,close}}
 function ask(title,msg,{ok='OK',danger=false,input=null,cancel='Cancel'}={}){return new Promise(res=>{let v=null;const m=modal(`<h2>${esc(title)}</h2><p class="mut">${msg}</p>${input?`<label class="f">${esc(input)}<input id="askIn" autofocus></label><p class="err" id="askErr"></p>`:''}<div class="acts"><button class="btn" data-close>${esc(cancel)}</button><button class="btn ${danger?'danger':'pri'}" id="askOk">${esc(ok)}</button></div>`,{onClose:()=>res(v)});
   $('#askOk',m.el).onclick=()=>{if(input){const t=$('#askIn',m.el).value.trim();if(!t){$('#askErr',m.el).textContent='Please fill this in.';return}v=t}else v=true;m.close()}})}
-function requireOwner(why){if(isOwner())return Promise.resolve(true);return new Promise(res=>{let ok=false;const m=modal(`<h2>${ic('lock')} Owner PIN required</h2><p class="mut">${esc(why)}</p><form id="opf"><label class="f">Owner PIN<input type="password" inputmode="numeric" autocomplete="off" id="opin" autofocus></label><p class="err" id="operr"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Unlock</button></div></form>`,{onClose:()=>res(ok)});
+function requireOwner(why){if(isOwner())return Promise.resolve(true);if(S._store?.kind==='firebase')return requireOwnerFb(why);return new Promise(res=>{let ok=false;const m=modal(`<h2>${ic('lock')} Owner PIN required</h2><p class="mut">${esc(why)}</p><form id="opf"><label class="f">Owner PIN<input type="password" inputmode="numeric" autocomplete="off" id="opin" autofocus></label><p class="err" id="operr"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Unlock</button></div></form>`,{onClose:()=>res(ok)});
   $('#opf',m.el).onsubmit=async e=>{e.preventDefault();if(await pinOk($('#opin',m.el).value)){ok=true;ownerUntil=Date.now()+10*60e3;audit('Owner unlocked','session',null,{reason:why});m.close();chrome()}else{$('#operr',m.el).textContent='Wrong PIN.';$('#opin',m.el).select()}}})}
+/* Firebase: the owner signs in on a second, in-memory session; owner-only writes go through it, then it signs out after 10 minutes */
+function requireOwnerFb(why){return new Promise(res=>{let ok=false;const em=(cfg().ownerEmails||[])[0]||'';
+  const m=modal(`<h2>${ic('lock')} Owner sign-in</h2><p class="mut">${esc(why)}. Enter the owner account password. Owner mode ends after 10 minutes.</p><form id="obf" class="grid"><label class="f">Owner email<input id="obE" type="email" autocomplete="off"></label><label class="f">Password<input id="obP" type="password" autocomplete="off" autofocus></label><p class="err" id="obX"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Unlock</button></div></form>`,{onClose:()=>res(ok)});
+  $('#obE',m.el).value=em;
+  $('#obf',m.el).onsubmit=async e=>{e.preventDefault();const X=$('#obX',m.el),email=$('#obE',m.el).value.trim().toLowerCase(),pw=$('#obP',m.el).value;
+    if(!(cfg().ownerEmails||[]).includes(email)){X.textContent='That is not the owner account.';return}
+    const b=e.submitter;b.disabled=true;b.textContent='Checking…';
+    try{if(!FB.oapp){FB.oapp=FB.A.initializeApp(FIREBASE_CONFIG,'owner');FB.oauth=FB.Au.getAuth(FB.oapp);await FB.Au.setPersistence(FB.oauth,FB.Au.inMemoryPersistence);FB.odb=FB.F.getFirestore(FB.oapp)}
+      await FB.Au.signInWithEmailAndPassword(FB.oauth,email,pw);S.ownerStore=new Fire(FB.F,FB.odb);ownerUntil=Date.now()+10*60e3;ok=true;audit('Owner unlocked','session',null,{reason:why});m.close();chrome()}
+    catch(x){X.textContent=/invalid|wrong|credential|password/i.test(x?.code||'')?'Wrong password.':fbErr(x);b.disabled=false;b.textContent='Unlock'}}})}
 async function copyText(t){try{await navigator.clipboard.writeText(t);toast('Copied','good')}catch{toast('Copy was blocked — select the text and copy it manually','bad')}}
 async function saveFile(name,data){if(S.dl){try{await S.dl.save({filename:name,data});toast('Saved '+name,'good');return}catch(e){if(e?.code==='declined')return;if(e?.code==='rate_limited'){toast('Another save is still open — try again in a moment','bad');return}}}
   const m=modal(`<h2>${esc(name)}</h2><p class="mut">File saving isn't available in this view. Copy the contents and paste them into a file instead.</p><textarea readonly style="min-height:260px;font-family:ui-monospace,monospace;font-size:13px">${esc(data)}</textarea><div class="acts"><button class="btn" data-close>Close</button><button class="btn pri" id="cp">Copy</button></div>`,{wide:true});$('#cp',m.el).onclick=()=>copyText(data)}
@@ -316,6 +348,8 @@ function emptyRow(cols,msg){return`<tr><td colspan="${cols}"><div class="empty">
 const root=$('#root');
 function screen(name){if(S.screen===name)return false;S.screen=name;return true}
 function decide(){
+  if(S._store?.kind==='firebase'&&!S.user){if(screen('login'))renderLogin();return}
+  if(S.denied&&!S.config){if(screen('denied'))renderDenied();return}
   if(!S.fresh.config&&!S.config){if(screen('loading'))root.innerHTML=`<div class="loading">Loading your laundry records…</div>`;return}
   if(!S.config){if(screen('setup'))renderSetup();return}
   if(!ME||!S.staff.some(s=>s._id===ME.id&&s.isActive!==false)){if(S.fresh.staff||S.staff.length){if(S.screen!=='lock'){ME=null;screen('lock');renderLock()}}return}
@@ -324,35 +358,49 @@ function decide(){
 }
 
 function renderSetup(){
+  const fb=S._store?.kind==='firebase';
   root.innerHTML=`<div class="lock"><div class="card" style="max-width:640px"><div class="row">${LOGO}<div><h2 style="margin:0;font-size:24px">Set up Laundry Tracker</h2><p class="mut small" style="margin:0">One-time setup. You can change all of this later in Settings.</p></div></div>
   <form id="su" class="grid" style="margin-top:16px">
    <label class="f">Laundry business name<input id="suName" required maxlength="80"></label>
    <div class="two"><label class="f">Address<input id="suAddr" maxlength="160"></label><label class="f">Contact number<input id="suTel" maxlength="40"></label></div>
    <div class="two"><label class="f">Price per load (₱)<input id="suLoad" type="number" min="0" step="0.01" value="200" required></label><label class="f">Additional dryer (₱)<input id="suDry" type="number" min="0" step="0.01" value="50" required></label></div>
    <label class="f">Staff names (one per line — include yourself)<textarea id="suStaff" placeholder="Owner&#10;Ana&#10;Ben" required></textarea></label>
-   <div class="two"><label class="f">Owner PIN (4–8 digits)<input id="suPin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></label><label class="f">Repeat owner PIN<input id="suPin2" type="password" inputmode="numeric" required></label></div>
+   ${fb?`<p class="small" style="margin:0">Owner account: <b>${esc(S.user.email)}</b> (you). Owner settings will ask for this account's password.</p><label class="f">Shop / staff sign-in emails (one per line)<textarea id="suAcc" placeholder="shop@example.com"></textarea><span class="mut small" style="font-weight:500">Create these accounts in Firebase → Authentication first. Only these accounts and the owner can open the app.</span></label>`
+   :`<div class="two"><label class="f">Owner PIN (4–8 digits)<input id="suPin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></label><label class="f">Repeat owner PIN<input id="suPin2" type="password" inputmode="numeric" required></label></div>`}
    <fieldset class="card" style="padding:12px"><legend class="small mut" style="font-weight:600">Products (optional — leave a price empty to skip)</legend>
    <div class="two"><label class="f">Laundry Detergent price (₱)<input id="suDet" type="number" min="0" step="0.01"></label><label class="f">Fabric Conditioner price (₱)<input id="suFab" type="number" min="0" step="0.01"></label></div></fieldset>
    <p class="err" id="suErr"></p><button class="btn pri big" style="justify-content:center">Start using Laundry Tracker</button></form></div></div>`;
-  $('#su').onsubmit=async e=>{e.preventDefault();const err=$('#suErr');const pin=$('#suPin').value.trim();
-    if(!/^\d{4,8}$/.test(pin)){err.textContent='Owner PIN must be 4 to 8 digits.';return}if(pin!==$('#suPin2').value.trim()){err.textContent='The two PINs do not match.';return}
+  $('#su').onsubmit=async e=>{e.preventDefault();const err=$('#suErr');const pin=fb?'':$('#suPin').value.trim();
+    if(!fb){if(!/^\d{4,8}$/.test(pin)){err.textContent='Owner PIN must be 4 to 8 digits.';return}if(pin!==$('#suPin2').value.trim()){err.textContent='The two PINs do not match.';return}}
+    const acc=fb?[...new Set($('#suAcc').value.split(/[\s,;]+/).map(x=>x.trim().toLowerCase()).filter(x=>x.includes('@')))]:[];
     const names=[...new Set($('#suStaff').value.split('\n').map(s=>s.trim()).filter(Boolean))];if(!names.length){err.textContent='Add at least one staff name.';return}
     const fresh=await S.store.get('config/main').catch(()=>null);if(fresh){err.textContent='This shop is already set up on another device. Reloading its settings…';return}
     const btn=e.submitter;btn.disabled=true;
     try{const salt=Math.random().toString(36).slice(2)+Date.now().toString(36);
-      const conf={businessName:$('#suName').value.trim(),address:$('#suAddr').value.trim(),contactNumber:$('#suTel').value.trim(),receiptFooter:'Thank you! Please present this receipt when claiming your laundry.',pricePerLoad:P(C($('#suLoad').value)),services:[{id:'dryer',name:'Additional Dryer',price:P(C($('#suDry').value)),active:true}],pinSalt:salt,ownerPinHash:await hashPin(pin,salt),staffPinHash:'',setupAt:nowISO(),updatedAt:nowISO()};
+      if(fb)await S.store.set('access/main',{staffEmails:acc,updatedAt:nowISO()});
+      const conf={businessName:$('#suName').value.trim(),address:$('#suAddr').value.trim(),contactNumber:$('#suTel').value.trim(),receiptFooter:'Thank you! Please present this receipt when claiming your laundry.',pricePerLoad:P(C($('#suLoad').value)),services:[{id:'dryer',name:'Additional Dryer',price:P(C($('#suDry').value)),active:true}],pinSalt:salt,ownerPinHash:fb?'':await hashPin(pin,salt),staffPinHash:'',...(fb?{ownerEmails:[String(S.user.email).toLowerCase()]}:{}),setupAt:nowISO(),updatedAt:nowISO()};
       for(const n of names){const id=uid('stf');await S.store.set('staff/'+id,{staffId:id,staffName:n,isActive:true,createdAt:nowISO()})}
       for(const[n,el]of[['Laundry Detergent','#suDet'],['Fabric Conditioner (Fabcon)','#suFab']]){const v=$(el).value;if(v!==''){const id=uid('prd');await S.store.set('products/'+id,{productId:id,productName:n,defaultPrice:P(C(v)),isActive:true})}}
       await S.store.set('config/main',conf);toast('Shop set up','good');
-    }catch(ex){btn.disabled=false;err.textContent='Could not save: '+(ex.message||ex.code)}}
+    }catch(ex){btn.disabled=false;err.textContent='Could not save: '+fbErr(ex)+(fb&&ex?.code==='permission-denied'?' Only the owner account can set up the shop — check the owner email in firestore.rules.':'')}}
 }
 
+function renderLogin(){
+  root.innerHTML=`<div class="lock"><div class="card" style="max-width:440px"><div class="row">${LOGO}<div><h2 style="margin:0;font-size:22px">Laundry Tracker</h2><p class="mut small" style="margin:0">Sign in with the shop account.</p></div></div>
+  <form id="lg" class="grid" style="margin-top:16px"><label class="f">Email<input id="lgE" type="email" autocomplete="username" required></label><label class="f">Password<input id="lgP" type="password" autocomplete="current-password" required></label><p class="err" id="lgX"></p><button class="btn pri big" style="justify-content:center">Sign in</button><button type="button" class="lnk" id="lgF">Forgot password?</button></form></div></div>`;
+  $('#lg').onsubmit=async e=>{e.preventDefault();const b=e.submitter,X=$('#lgX');b.disabled=true;b.textContent='Signing in…';X.textContent='';
+    try{await FB.Au.signInWithEmailAndPassword(FB.auth,$('#lgE').value.trim(),$('#lgP').value)}catch(x){X.textContent=/invalid|wrong|credential|password|user-not-found/i.test(x?.code||'')?'Wrong email or password.':/too-many/.test(x?.code||'')?'Too many tries. Wait a few minutes and try again.':fbErr(x);b.disabled=false;b.textContent='Sign in'}};
+  $('#lgF').onclick=async()=>{const em=$('#lgE').value.trim();if(!em){$('#lgX').textContent='Type your email first, then tap "Forgot password?".';return}try{await FB.Au.sendPasswordResetEmail(FB.auth,em);$('#lgX').textContent='';toast('Password reset email sent to '+em,'good')}catch(x){$('#lgX').textContent=fbErr(x)}};
+}
+function renderDenied(){root.innerHTML=`<div class="lock"><div class="card" style="max-width:480px"><h2>This account can't open the shop yet</h2><p><b>${esc(S.user?.email||'')}</b> isn't on the list of allowed accounts.</p><p class="mut">The owner can add it in Settings → Sign-in accounts. If the shop hasn't been set up yet, sign in with the owner account first.</p><button class="btn pri" id="dnO">Sign out</button></div></div>`;$('#dnO').onclick=signOutAll}
+function signOutAll(){ownerLock();ls.set('lt_staff','');FB.Au.signOut(FB.auth).finally(()=>location.reload())}
 function renderLock(){
   const st=activeStaff();const needPin=!!cfg().staffPinHash;let pick=null;
   root.innerHTML=`<div class="lock"><div class="card"><div class="row">${LOGO}<div><h2 style="margin:0;font-size:22px">${esc(cfg().businessName||'Laundry Tracker')}</h2><p class="mut small" style="margin:0">Who's working? Pick your name before recording transactions.</p></div></div>
   <div class="staffgrid">${st.map(s=>`<button class="btn" data-id="${esc(s._id)}">${esc(s.staffName)}</button>`).join('')||'<p class="mut">No active staff. Ask the owner to add staff in Settings.</p>'}</div>
   <form id="lk" ${needPin?'':'hidden'}><label class="f">Staff PIN<input id="lkPin" type="password" inputmode="numeric" autocomplete="off"></label></form>
-  <p class="err" id="lkErr"></p><button class="btn pri big" id="lkGo" style="width:100%;justify-content:center" disabled>Start</button></div></div>`;
+  <p class="err" id="lkErr"></p><button class="btn pri big" id="lkGo" style="width:100%;justify-content:center" disabled>Start</button>${S.user?`<p class="small mut" style="margin:12px 0 0;text-align:center">Signed in as ${esc(S.user.email)} · <button class="lnk" id="lkOut">Sign out</button></p>`:''}</div></div>`;
+  $('#lkOut')&&($('#lkOut').onclick=signOutAll);
   $$('.staffgrid button').forEach(b=>b.onclick=()=>{pick=b.dataset.id;$$('.staffgrid button').forEach(x=>x.classList.toggle('on',x===b));$('#lkGo').disabled=false;if(needPin)$('#lkPin').focus()});
   const go=async()=>{if(!pick)return;if(needPin&&!(await pinOk($('#lkPin').value,'staff'))&&!(await pinOk($('#lkPin').value,'owner'))){$('#lkErr').textContent='Wrong staff PIN.';return}
     const s=S.staff.find(x=>x._id===pick);ME={id:s._id,name:s.staffName};ls.set('lt_staff',JSON.stringify(ME));audit('Staff signed in','staff/'+s._id,null,{staff:s.staffName});location.hash='#today';S.screen='';decide()};
@@ -365,14 +413,14 @@ function renderApp(){
   <div><header class="top"><button class="btn sm menu-btn" id="menuBtn" aria-label="Menu">${ic('menu')}</button><h1 id="ttl"></h1><span id="ownBadge"></span><button class="btn sm who" id="whoBtn">${ic('user')}<span id="whoName"></span></button></header><div id="banner"></div><main class="main" id="main"></main></div><nav class="bnav" aria-label="Quick menu"><a href="#today" data-h="today">${ic('list',22)}Orders</a><a href="#new" class="add" data-h="new">${ic('plus',22)}Add</a><a href="#payments" data-h="payments">${ic('cash',22)}Pay</a><button type="button" id="bMore">${ic('menu',22)}More</button></nav></div>`;
   const side=$('#side'),scrim=$('#scrim');const tog=o=>{side.classList.toggle('open',o);scrim.classList.toggle('open',o)};
   $('#menuBtn').onclick=()=>tog(true);$('#bMore').onclick=()=>tog(true);scrim.onclick=()=>tog(false);$$('.nav a').forEach(a=>a.addEventListener('click',()=>tog(false)));
-  $('#whoBtn').onclick=async()=>{if(await ask('Switch staff?','The next person will pick their name before recording transactions.',{ok:'Switch staff'})){audit('Staff signed out','staff/'+me().id,null,null);ME=null;ownerUntil=0;ls.set('lt_staff','');S.screen='';decide()}};
+  $('#whoBtn').onclick=async()=>{if(await ask('Switch staff?','The next person will pick their name before recording transactions.',{ok:'Switch staff'})){audit('Staff signed out','staff/'+me().id,null,null);ME=null;ownerLock();ls.set('lt_staff','');S.screen='';decide()}};
 }
 function chrome(){
   if(S.screen!=='app')return;$('#bizName').textContent=cfg().businessName||'';$('#whoName').textContent=me().name;
-  $('#ownBadge').innerHTML=isOwner()?`<button class="btn sm" id="ownLock" title="Leave owner mode">${ic('lock',16)}Owner mode</button>`:'';
-  if(isOwner())$('#ownLock').onclick=()=>{ownerUntil=0;chrome();route(true);toast('Owner mode locked')};
-  $('#sideFoot').textContent=S.store?.kind==='cloud'?'Shared database · syncs live':'Local mode · this device only';
-  const b=[];if(S.store?.kind==='local')b.push(['note','Local mode: data is saved in this browser only. Open the published app on claude.ai while signed in to use the shared database.']);if(S.readonly)b.push(['','This account can view the records but not change them. Ask the owner to share the app with Contributor or Editor access.']);if(S.err)b.push(['',S.err]);
+  $('#ownBadge').innerHTML=S.ownerUser?`<span class="pill bl">Owner account</span>`:isOwner()?`<button class="btn sm" id="ownLock" title="Leave owner mode">${ic('lock',16)}Owner mode</button>`:'';
+  if(isOwner()&&$('#ownLock'))$('#ownLock').onclick=()=>{ownerLock();chrome();route(true);toast('Owner mode locked')};
+  const k=S._store?.kind;$('#sideFoot').innerHTML=k==='firebase'?`Firebase · syncs live<br>${esc(S.user?.email||'')}<br><button class="lnk" id="sfOut" style="color:#cfe0ff">Sign out of this device</button>`:k==='cloud'?'Shared database · syncs live':'Local mode · this device only';$('#sfOut')&&($('#sfOut').onclick=signOutAll);
+  const b=[];if(S._store?.kind==='local')b.push(['note','Local mode: data is saved in this browser only. Open the published app on claude.ai while signed in to use the shared database.']);if(S.readonly)b.push(['','This account can view the records but not change them. Ask the owner to share the app with Contributor or Editor access.']);if(S.err)b.push(['',S.err]);
   $('#banner').innerHTML=b.map(([c,t])=>`<div class="banner ${c}">${esc(t)}</div>`).join('');
 }
 
@@ -391,17 +439,17 @@ function route(soft){
 const LOCKED={};
 addEventListener('hashchange',()=>route(false));
 let sched=0;function schedule(){if(sched)return;sched=requestAnimationFrame(()=>{sched=0;rebuild();decide()})}
-setInterval(()=>{if(S.screen==='app'&&ownerUntil&&!isOwner()){ownerUntil=0;chrome();if(cur===V.owner||cur===V.audit)route(false)}},15000);
+setInterval(()=>{if(S.screen==='app'&&ownerUntil&&Date.now()>=ownerUntil){ownerLock();chrome();if(cur===V.owner||cur===V.audit)route(false)}},15000);
 
 /* ---------- data access helpers ---------- */
 async function rangeData(a,b){
   let ords=orders().filter(o=>o.receivedDate>=a&&o.receivedDate<=b);
-  if(!recentFull()){const q=await S.store.query('orders',{where:[['receivedDate','>=',a],['receivedDate','<=',b]],limit:LIMIT}).catch(()=>[]);const m=new Map(ords.map(o=>[o.orderId,o]));for(const o of q)if(o.orderId&&!m.has(o.orderId))m.set(o.orderId,o);ords=[...m.values()]}
+  if(!covO(a)){const q=await S.store.query('orders',{where:[['receivedDate','>=',a],['receivedDate','<=',b]],limit:LIMIT}).catch(()=>[]);const m=new Map(ords.map(o=>[o.orderId,o]));for(const o of q)if(o.orderId&&!m.has(o.orderId))m.set(o.orderId,o);ords=[...m.values()]}
   let pays=S.payments.filter(p=>p.paidDate>=a&&p.paidDate<=b);
-  if(!payFull())pays=await S.store.query('payments',{where:[['paidDate','>=',a],['paidDate','<=',b]],limit:LIMIT}).catch(()=>pays);
+  if(!covP(a))pays=await S.store.query('payments',{where:[['paidDate','>=',a],['paidDate','<=',b]],limit:LIMIT}).catch(()=>pays);
   return{ords:ords.filter(o=>o.orderId),pays};
 }
-async function paysFor(orderId){if(payFull())return S.payments.filter(p=>p.orderId===orderId);return S.store.query('payments',{where:[['orderId','==',orderId]],limit:500})}
+async function paysFor(orderId){if(covP('0000-00-00'))return S.payments.filter(p=>p.orderId===orderId);return S.store.query('payments',{where:[['orderId','==',orderId]],limit:500})}
 async function findOrder(orderId){return ORD.get(orderId)||(await S.store.query('orders',{where:[['orderId','==',orderId]],limit:1}).catch(()=>[]))[0]||null}
 function summarize(ords,pays,a,b){
   const z={orders:0,loads:0,std:0,dry:0,dryN:0,oth:0,items:0,charges:0,unpaid:0,voided:0,coll:0,collThis:0,collPrev:0,payN:0,methods:Object.fromEntries(METHODS.map(m=>[m,0]))};
@@ -526,17 +574,16 @@ async function saveOrder(again){
   if(init<0||init>C(c.totalAmount)){err.textContent='Check the initial payment amount.';return}
   if(NF.type==='Regular'&&!NF.name.trim()){err.textContent='Regular customers need a name.';$('#fName').focus();return}
   const ex=numUsed(n);if(ex){dupDialog(n,ex);return}
-  const btns=[$('#bSave'),$('#bAgain')];btns.forEach(b=>b.disabled=true);$('#bSave').textContent='Checking number…';
-  try{const key=numKey(n);const r=await S.store.claim('orders/'+key,TAB+uid('h'));
-    if(r==='dup'){const o=await S.store.get('orders/'+key);dupDialog(n,o);return}
-    if(r==='busy'){err.textContent='Another device is saving this same number right now. Check the records, then try again.';return}
-    $('#bSave').textContent='Saving…';const now=nowISO();const name=NF.name.trim()||(NF.type==='Walk-in'?'Walk-in customer':'');
-    let customerId=NF.customerId;
-    if(!customerId&&NF.type==='Regular'){customerId=uid('cus');const cu={customerId,name,contactNumber:NF.contact.trim(),address:NF.address.trim(),customerType:'Regular',createdAt:now,createdBy:me().name};await S.store.set('customers/'+customerId,cu);audit('Customer created','customers/'+customerId,null,cu)}
-    else if(customerId){const cx=CUS.get(customerId);const ad=NF.address.trim(),tl=NF.contact.trim();const fill={};if(cx&&ad&&!cx.address)fill.address=ad;if(cx&&tl&&!cx.contactNumber)fill.contactNumber=tl;if(Object.keys(fill).length){await S.store.update('customers/'+cx._id,fill).catch(()=>{});audit('Customer details added','customers/'+cx._id,null,fill)}}
+  const btns=[$('#bSave'),$('#bAgain')];btns.forEach(b=>b.disabled=true);$('#bSave').textContent='Saving…';
+  try{const key=numKey(n);const now=nowISO();const name=NF.name.trim()||(NF.type==='Walk-in'?'Walk-in customer':'');
+    let customerId=NF.customerId;const newCust=!customerId&&NF.type==='Regular';if(newCust)customerId=uid('cus');
     const dry=c.sv.find(s=>s.id==='dryer');const ps=payState(c.totalAmount,P(init));
     const o={orderId:uid('ord'),laundryNumber:n,numberKey:key,customerId:customerId||null,customerNameSnapshot:name,customerType:NF.type,contactNumber:NF.contact.trim(),address:NF.address.trim(),loads:+NF.loads||0,pricePerLoad:cfg().pricePerLoad,standardSubtotal:c.standardSubtotal,additionalDryer:!!dry,additionalDryerPrice:dry?dry.price:0,services:c.sv,otherServicesTotal:c.otherServicesTotal,additionalItems:c.items,itemsTotal:c.itemsTotal,totalAmount:c.totalAmount,totalPaid:P(init),...ps,open:C(ps.remainingBalance)>0,status:'Active',delivered:false,remarks:NF.remarks.trim(),receivedAt:now,receivedDate:ymd(now),createdBy:me().name,createdById:me().id,updatedAt:now};
-    await S.store.set('orders/'+key,o);
+    const r=await S.store.createUnique('orders/'+key,o);
+    if(r==='dup'){const ex=await S.store.get('orders/'+key);dupDialog(n,ex);return}
+    if(r==='busy'){err.textContent='Another device is saving this same number right now. Check the records, then try again.';return}
+    if(newCust){const cu={customerId,name,contactNumber:NF.contact.trim(),address:NF.address.trim(),customerType:'Regular',createdAt:now,createdBy:me().name};await S.store.set('customers/'+customerId,cu).catch(()=>toast('Order saved, but the new customer could not be added to the list','bad'));audit('Customer created','customers/'+customerId,null,cu)}
+    else if(customerId){const cx=CUS.get(customerId);const ad=NF.address.trim(),tl=NF.contact.trim();const fill={};if(cx&&ad&&!cx.address)fill.address=ad;if(cx&&tl&&!cx.contactNumber)fill.contactNumber=tl;if(Object.keys(fill).length){await S.store.update('customers/'+cx._id,fill).catch(()=>{});audit('Customer details added','customers/'+cx._id,null,fill)}}
     audit('Job order created','laundryOrders/'+n,null,{laundryNumber:n,customer:name,loads:o.loads,total:o.totalAmount,initialPayment:o.totalPaid});
     if(init>0){const p={paymentId:uid('pay'),orderId:o.orderId,laundryNumber:n,customerId:o.customerId,customerName:name,amount:P(init),paymentMethod:NF.method,referenceNumber:NF.method==='Cash'?'':NF.ref.trim(),paidAt:now,paidDate:ymd(now),orderReceivedDate:o.receivedDate,recordedBy:me().name,recordedById:me().id,remarks:'Initial payment at drop-off',voided:false};
       try{await S.store.set('payments/'+p.paymentId,p);audit('Payment recorded','payments/'+p.paymentId,null,{laundryNumber:n,amount:p.amount,method:p.paymentMethod})}
@@ -630,10 +677,11 @@ async function changeNumber(orderId){
     const key=numKey(n);const btn=$('#cnS',m.el);btn.disabled=true;
     try{if(key===o.numberKey){await S.store.update('orders/'+o._id,{laundryNumber:n,updatedAt:nowISO()})}
       else{const ex=numUsed(n,o.orderId);if(ex){e.textContent=`${n} is already used by ${custName(ex)}'s order (${fmtDate(ex.receivedDate)}).`;btn.disabled=false;return}
-        const r=await S.store.claim('orders/'+key,TAB+uid('h'));if(r==='dup'){e.textContent=n+' is already used by another job order.';btn.disabled=false;return}if(r==='busy'){e.textContent='Another device is saving that number right now. Try again shortly.';btn.disabled=false;return}
-        const fresh=await S.store.get('orders/'+o._id);await S.store.set('orders/'+key,{...(fresh||o),laundryNumber:n,numberKey:key,previousNumbers:[...((fresh||o).previousNumbers||[]),o.laundryNumber],updatedAt:nowISO()});await S.store.del('orders/'+o._id)}
+        const fresh=await S.store.get('orders/'+o._id);const r=await S.store.createUnique('orders/'+key,{...(fresh||o),laundryNumber:n,numberKey:key,previousNumbers:[...((fresh||o).previousNumbers||[]),o.laundryNumber],updatedAt:nowISO()});
+        if(r==='dup'){e.textContent=n+' is already used by another job order.';btn.disabled=false;return}if(r==='busy'){e.textContent='Another device is saving that number right now. Try again shortly.';btn.disabled=false;return}
+        await S.store.del('orders/'+o._id)}
       audit('Laundry number changed','laundryOrders/'+n,{laundryNumber:o.laundryNumber},{laundryNumber:n});m.close();toast(`Number changed: ${o.laundryNumber} → ${n}`,'good');setTimeout(()=>openOrder(orderId),300)}
-    catch(x){e.textContent='Could not change: '+(x.message||x.code);btn.disabled=false}};
+    catch(x){e.textContent='Could not change: '+fbErr(x);btn.disabled=false}};
 }
 
 /* ----- payments ----- */
@@ -738,10 +786,10 @@ V.records={title:'Laundry records',mount(el){
   <div class="scroll"><table class="t stack"><thead><tr><th>Laundry no.</th><th>Date received</th><th>Customer</th><th>Type</th><th class="num">Loads</th><th>Dryer</th><th>Items</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Balance</th><th>Status</th><th>Delivered</th></tr></thead><tbody id="rB"></tbody><tfoot id="rFt"></tfoot></table></div></div>`;
   const b=(id,k,ev='input')=>{$(id,el).value=RS[k];$(id,el).addEventListener(ev,e=>{RS[k]=e.target.value;V.records.update()})};b('#rQ','q');b('#rF','from','change');b('#rT','to','change');b('#rS','st','change');b('#rO','sort','change');
   $('#rCsv',el).onclick=()=>saveFile(`laundry-records-${today()}.csv`,ordersCSV(V.records.rows||[]))},
- async update(){const t=++RS.tok;let base=orders();if(!recentFull()&&(RS.from||RS.to)){const{ords}=await rangeData(RS.from||'0000-00-00',RS.to||'9999-12-31');const m=new Map(base.map(o=>[o.orderId,o]));for(const o of ords)m.set(o.orderId,m.get(o.orderId)||o);base=[...m.values()]}if(t!==RS.tok)return;
+ async update(){const t=++RS.tok;let base=orders();if(RS.from&&!covO(RS.from)){const{ords}=await rangeData(RS.from||'0000-00-00',RS.to||'9999-12-31');const m=new Map(base.map(o=>[o.orderId,o]));for(const o of ords)m.set(o.orderId,m.get(o.orderId)||o);base=[...m.values()]}if(t!==RS.tok)return;
   const q=RS.q.trim().toLowerCase();let l=base.filter(o=>(!q||String(o.laundryNumber).toLowerCase().includes(q)||custName(o).toLowerCase().includes(q))&&(!RS.from||o.receivedDate>=RS.from)&&(!RS.to||o.receivedDate<=RS.to)&&(RS.st==='all'||stOf(o)===RS.st));
   l.sort((a,b)=>RS.sort==='new'?String(b.receivedAt).localeCompare(a.receivedAt):String(a.receivedAt).localeCompare(b.receivedAt));this.rows=l;
-  const show=l.slice(0,300);$('#rCount').textContent=`${l.length} job order${l.length==1?'':'s'}${l.length>300?' · showing first 300 (narrow the filters)':''}${!recentFull()&&!RS.from?' · most recent '+LIMIT+' loaded; pick dates to search older':''}`;
+  const show=l.slice(0,300);$('#rCount').textContent=`${l.length} job order${l.length==1?'':'s'}${l.length>300?' · showing first 300 (narrow the filters)':''}${!covO(RS.from)&&!RS.from?(S.winFrom?' · showing the last '+FB_WINDOW_DAYS+' days; pick a From date to search older':' · most recent '+LIMIT+' loaded; pick dates to search older'):''}`;
   $('#rB').innerHTML=show.map(o=>`<tr class="click ${o.status==='Void'?'void':''}" data-oid="${esc(o.orderId)}" tabindex="0"><td class="lno">${esc(o.laundryNumber)}</td><td>${esc(fmtDate(o.receivedDate))} <span class="mut small">${esc(fmtT(o.receivedAt))}</span></td><td>${esc(custName(o))}</td><td>${esc(o.customerType)}</td><td class="num">${o.loads}</td><td>${o.additionalDryer?'Yes':'—'}</td><td>${(o.additionalItems||[]).map(i=>esc(i.name)+' ×'+i.qty).join(', ')||'—'}</td><td class="num">${peso(o.totalAmount)}</td><td class="num">${peso(o.totalPaid)}</td><td class="num">${peso(o.remainingBalance)}</td><td>${pill(stOf(o))}</td><td>${isDel(o)?'Yes':'—'}</td></tr>`).join('')||emptyRow(12,'No job orders match these filters.');
   const act=l.filter(active);$('#rFt').innerHTML=l.length?`<tr><td colspan="4">Totals (excluding voided)</td><td class="num">${act.reduce((s,o)=>s+(+o.loads||0),0)}</td><td></td><td></td><td class="num">${pesoC(act.reduce((s,o)=>s+C(o.totalAmount),0))}</td><td class="num">${pesoC(act.reduce((s,o)=>s+C(o.totalPaid),0))}</td><td class="num">${pesoC(act.reduce((s,o)=>s+C(o.remainingBalance),0))}</td><td></td><td></td></tr>`:'';bindOpen($('#rB'))}};
 function ordersCSV(l){return toCSV([['Laundry Number','Date Received','Time Received','Customer','Customer Type','Contact','Address','Loads','Price per Load','Standard Subtotal','Additional Dryer','Dryer Charge','Other Services','Other Services Total','Items','Items Total','Total Amount','Amount Paid','Remaining Balance','Payment Status','Order Status','Delivered','Delivered At','Created By','Remarks'],
@@ -773,7 +821,7 @@ const CS={q:''};
 function custStats(id){const l=orders().filter(o=>o.customerId===id&&active(o));return{n:l.length,loads:l.reduce((s,o)=>s+(+o.loads||0),0),spent:l.reduce((s,o)=>s+C(o.totalAmount),0),bal:l.reduce((s,o)=>s+C(o.remainingBalance),0)}}
 V.customers={title:'Customers',mount(el){
   el.innerHTML=`<div class="card"><div class="filters"><label class="f">Search customers<input id="cQ" placeholder="Name, contact number or address"></label><div style="flex:0 0 auto"><button class="btn pri" id="cAdd">${ic('plus',18)}Add customer</button></div></div>
-  <div class="scroll"><table class="t stack"><thead><tr><th>ID</th><th>Name</th><th>Contact</th><th>Type</th><th>Registered</th><th class="num">Orders</th><th class="num">Loads</th><th class="num">Total spending</th><th class="num">Outstanding</th></tr></thead><tbody id="cB"></tbody></table></div></div>`;
+  ${S.winFrom?`<p class="mut small" style="margin:-4px 0 8px">Orders, loads and spending below count the last ${FB_WINDOW_DAYS} days. Open a customer to see their full history.</p>`:''}<div class="scroll"><table class="t stack"><thead><tr><th>ID</th><th>Name</th><th>Contact</th><th>Type</th><th>Registered</th><th class="num">Orders</th><th class="num">Loads</th><th class="num">Total spending</th><th class="num">Outstanding</th></tr></thead><tbody id="cB"></tbody></table></div></div>`;
   $('#cQ',el).value=CS.q;$('#cQ',el).oninput=e=>{CS.q=e.target.value;V.customers.update()};$('#cAdd',el).onclick=()=>custForm()},
  update(){const q=CS.q.trim().toLowerCase();const l=S.customers.filter(c=>!q||String(c.name).toLowerCase().includes(q)||String(c.contactNumber||'').includes(q)||String(c.address||'').toLowerCase().includes(q));
   $('#cB').innerHTML=l.map(c=>{const s=custStats(c.customerId||c._id);return`<tr class="click" data-cid="${esc(c._id)}" tabindex="0"><td class="mut small">${esc(shortId(c._id))}</td><td><b>${esc(c.name)}</b>${c.address?`<div class="mut small">${esc(c.address)}</div>`:''}</td><td>${esc(c.contactNumber||'—')}</td><td>${esc(c.customerType)}</td><td>${esc(fmtDate(ymd(c.createdAt)))}</td><td class="num">${s.n}</td><td class="num">${s.loads}</td><td class="num">${pesoC(s.spent)}</td><td class="num" style="${s.bal?'color:var(--red);font-weight:700':''}">${pesoC(s.bal)}</td></tr>`}).join('')||emptyRow(9,q?'No matching customers.':'No customers yet. Regular customers are added automatically from new job orders.');
@@ -787,7 +835,7 @@ function custForm(c){const m=modal(`<h2>${c?'Edit customer':'Add customer'}</h2>
     else{const id=uid('cus');const cu={customerId:id,name:n,contactNumber:t,address:a,customerType:y,createdAt:nowISO(),createdBy:me().name};await S.store.set('customers/'+id,cu);audit('Customer created','customers/'+id,null,cu)}
     m.close();toast('Customer saved','good')}}
 async function openCustomer(cid){const c=S.customers.find(x=>x._id===cid);if(!c)return;const id=c.customerId||c._id;
-  let l=recentFull()?orders().filter(o=>o.customerId===id):await S.store.query('orders',{where:[['customerId','==',id]],limit:LIMIT}).then(r=>r.filter(o=>o.orderId));
+  let l=covO('0000-00-00')?orders().filter(o=>o.customerId===id):await S.store.query('orders',{where:[['customerId','==',id]],limit:LIMIT}).then(r=>r.filter(o=>o.orderId));
   l.sort((a,b)=>String(b.receivedAt).localeCompare(a.receivedAt));const act=l.filter(active);const bal=act.reduce((s,o)=>s+C(o.remainingBalance),0);
   const m=modal(`<div class="row sp"><div><p class="mut small" style="margin:0">${esc(shortId(c._id))} · ${esc(c.customerType)}</p><h2>${esc(c.name)}</h2></div><button class="btn sm" id="cuE">Edit</button></div>
   <div class="info"><div><span>Contact</span><b>${esc(c.contactNumber||'—')}</b></div><div><span>Address</span><b>${esc(c.address||'—')}</b></div><div><span>Registered</span><b>${esc(fmtDate(ymd(c.createdAt)))}</b></div><div><span>Total orders</span><b>${act.length}</b></div><div><span>Total loads</span><b>${act.reduce((s,o)=>s+(+o.loads||0),0)}</b></div><div><span>Total spending</span><b>${pesoC(act.reduce((s,o)=>s+C(o.totalAmount),0))}</b></div><div><span>Outstanding</span><b style="color:${bal?'var(--red)':'inherit'}">${pesoC(bal)}</b></div></div>
@@ -869,15 +917,26 @@ V.owner={title:'Settings',owner:true,mount(el){for(const k in SIG)delete SIG[k];
     $$('[data-rn]',el).forEach(b=>b.onclick=async()=>{const r=b.closest('[data-s]');const s=S.staff.find(x=>x._id===r.dataset.s);const n=$('input',r).value.trim();if(!n||n===s.staffName)return;await S.store.update('staff/'+s._id,{staffName:n});audit('Staff renamed','staff/'+s._id,{staffName:s.staffName},{staffName:n});if(ME?.id===s._id){ME.name=n;ls.set('lt_staff',JSON.stringify(ME))}toast('Renamed','good')});
     $$('[data-t]',el).forEach(b=>b.onclick=async()=>{const s=S.staff.find(x=>x._id===b.closest('[data-s]').dataset.s);const was=s.isActive!==false;if(was&&s._id===ME?.id){toast("You can't deactivate yourself while signed in",'bad');return}await S.store.update('staff/'+s._id,{isActive:!was});audit('Staff '+(was?'deactivated':'activated'),'staff/'+s._id,{isActive:was},{isActive:!was})});
     $('#nfS').onclick=async()=>{const n=$('#nfN').value.trim();if(!n)return;const id=uid('stf');const s={staffId:id,staffName:n,isActive:true,createdAt:nowISO()};await S.store.set('staff/'+id,s);audit('Staff added','staff/'+id,null,s);toast('Staff added','good')}});
-  sec('stSec',String(!!c.staffPinHash),el=>{el.innerHTML=`<h2>Security</h2><p class="mut small">Owner mode unlocks for 10 minutes, then locks itself.</p><div class="grid"><div class="two"><label class="f">Current owner PIN<input id="ssO" type="password" inputmode="numeric" autocomplete="off"></label><label class="f">New owner PIN (4–8 digits)<input id="ssN" type="password" inputmode="numeric" autocomplete="off"></label></div><button class="btn" id="ssS">Change owner PIN</button>
+  if(S._store?.kind==='firebase'){sec('stSec',JSON.stringify([c.staffPinHash?1:0,S.access]),el=>{const acc=S.access?.staffEmails||[];
+    el.innerHTML=`<h2>Sign-in accounts</h2><p class="mut small">Accounts allowed to open the shop. Create the account in Firebase → Authentication, then add its email here. Owner account: <b>${esc((c.ownerEmails||[]).join(', '))}</b> (change it in firestore.rules and Settings below).</p>
+    ${acc.map(a=>`<div class="kv"><span>${esc(a)}</span><button class="btn sm danger" data-rm="${esc(a)}">Remove</button></div>`).join('')||'<p class="mut small">No shop accounts yet.</p>'}
+    <div class="row" style="margin-top:10px"><input id="acN" type="email" placeholder="shop@example.com" style="flex:1"><button class="btn pri" id="acA">Add account</button></div>
+    <label class="f" style="margin-top:14px">Shared staff PIN for the name picker (optional, 4–8 digits)<input id="ssP" type="password" inputmode="numeric" autocomplete="off" placeholder="${c.staffPinHash?'A staff PIN is set':'No staff PIN'}"></label><div class="row"><button class="btn" id="ssPS">Set staff PIN</button>${c.staffPinHash?'<button class="btn danger" id="ssPC">Remove staff PIN</button>':''}</div><p class="err" id="ssE"></p>`;
+    const save=async list=>{const old=S.access?.staffEmails||[];await S.store.set('access/main',{staffEmails:list,updatedAt:nowISO()});audit('Sign-in accounts changed','access/main',{staffEmails:old},{staffEmails:list})};
+    $$('[data-rm]',el).forEach(b=>b.onclick=async()=>{if(await ask('Remove '+b.dataset.rm+'?','That account will no longer be able to open the shop.',{ok:'Remove',danger:true}))save(acc.filter(x=>x!==b.dataset.rm))});
+    $('#acA').onclick=()=>{const v=$('#acN').value.trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(v)){$('#ssE').textContent='Enter a valid email.';return}if(acc.includes(v))return;save([...acc,v]).then(()=>toast('Account added','good'))};
+    const pinSalt=async()=>{const nc=JSON.parse(JSON.stringify(cfg()));if(!nc.pinSalt)nc.pinSalt=Math.random().toString(36).slice(2);return nc};
+    $('#ssPS').onclick=async()=>{const n=$('#ssP').value.trim();if(!/^\d{4,8}$/.test(n)){$('#ssE').textContent='Staff PIN must be 4 to 8 digits.';return}const nc=await pinSalt();nc.staffPinHash=await hashPin(n,nc.pinSalt);await S.store.set('config/main',nc);audit('Staff PIN set','settings/security',null,null);toast('Staff PIN set','good')};
+    $('#ssPC')&&($('#ssPC').onclick=async()=>{const nc=JSON.parse(JSON.stringify(cfg()));nc.staffPinHash='';await S.store.set('config/main',nc);audit('Staff PIN removed','settings/security',null,null);toast('Staff PIN removed')})})}
+  else sec('stSec',String(!!c.staffPinHash),el=>{el.innerHTML=`<h2>Security</h2><p class="mut small">Owner mode unlocks for 10 minutes, then locks itself.</p><div class="grid"><div class="two"><label class="f">Current owner PIN<input id="ssO" type="password" inputmode="numeric" autocomplete="off"></label><label class="f">New owner PIN (4–8 digits)<input id="ssN" type="password" inputmode="numeric" autocomplete="off"></label></div><button class="btn" id="ssS">Change owner PIN</button>
     <label class="f">Shared staff PIN for the sign-in screen (optional, 4–8 digits)<input id="ssP" type="password" inputmode="numeric" autocomplete="off" placeholder="${c.staffPinHash?'A staff PIN is set':'No staff PIN'}"></label><div class="row"><button class="btn" id="ssPS">Set staff PIN</button>${c.staffPinHash?'<button class="btn danger" id="ssPC">Remove staff PIN</button>':''}</div><p class="err" id="ssE"></p></div>`;
     $('#ssS').onclick=async()=>{const o=$('#ssO').value,n=$('#ssN').value.trim();if(!await pinOk(o)){$('#ssE').textContent='Current owner PIN is wrong.';return}if(!/^\d{4,8}$/.test(n)){$('#ssE').textContent='New PIN must be 4 to 8 digits.';return}const nc=JSON.parse(JSON.stringify(cfg()));nc.ownerPinHash=await hashPin(n,nc.pinSalt);await S.store.set('config/main',nc);audit('Owner PIN changed','settings/security',null,null);$('#ssO').value=$('#ssN').value='';$('#ssE').textContent='';toast('Owner PIN changed','good')};
     $('#ssPS').onclick=async()=>{const n=$('#ssP').value.trim();if(!/^\d{4,8}$/.test(n)){$('#ssE').textContent='Staff PIN must be 4 to 8 digits.';return}const nc=JSON.parse(JSON.stringify(cfg()));nc.staffPinHash=await hashPin(n,nc.pinSalt);await S.store.set('config/main',nc);audit('Staff PIN set','settings/security',null,null);toast('Staff PIN set','good')};
     $('#ssPC')&&($('#ssPC').onclick=async()=>{const nc=JSON.parse(JSON.stringify(cfg()));nc.staffPinHash='';await S.store.set('config/main',nc);audit('Staff PIN removed','settings/security',null,null);toast('Staff PIN removed')})});
-  sec('stDb',[S.store?.kind,S.recent.length,S.payments.length,S.customers.length].join(),el=>{const n=(a)=>a.length>=LIMIT?LIMIT+'+':a.length;el.innerHTML=`<h2>Database</h2><div class="info"><div><span>Storage</span><b>${S.store?.kind==='cloud'?'Shared database (live sync)':'This browser only'}</b></div><div><span>Job orders</span><b>${n(S.recent)}</b></div><div><span>Open orders</span><b>${S.open.length}</b></div><div><span>Payments</span><b>${n(S.payments)}</b></div><div><span>Customers</span><b>${S.customers.length}</b></div><div><span>Closings</span><b>${S.closings.length}</b></div></div>
-    <p class="mut small">The shared database holds up to 25,000 records in total (orders, payments, customers and daily logs together). Download a backup every month and keep it somewhere safe.</p>
+  sec('stDb',[S._store?.kind,S.recent.length,S.payments.length,S.customers.length].join(),el=>{const n=(a)=>a.length>=LIMIT?LIMIT+'+':a.length;el.innerHTML=`<h2>Database</h2><div class="info"><div><span>Storage</span><b>${({cloud:'claude.ai shared database',firebase:'Firebase (Firestore)',local:'This browser only'})[S._store?.kind]}</b></div><div><span>Job orders</span><b>${n(S.recent)}</b></div><div><span>Open orders</span><b>${S.open.length}</b></div><div><span>Payments</span><b>${n(S.payments)}</b></div><div><span>Customers</span><b>${S.customers.length}</b></div><div><span>Closings</span><b>${S.closings.length}</b></div></div>
+    <p class="mut small">${S._store?.kind==='firebase'?`Firebase free plan: 50,000 reads and 20,000 writes per day. This device keeps the last ${FB_WINDOW_DAYS} days loaded; older records are fetched when you search by date. Download a backup every month.`:'The shared database holds up to 25,000 records in total (orders, payments, customers and daily logs together). Download a backup every month and keep it somewhere safe.'}</p>
     <div class="row"><button class="btn pri" id="dbB">Download full backup (JSON)</button><button class="btn" id="dbR">Recalculate balances</button><button class="btn" id="dbT">Run calculation checks</button></div><div id="dbOut" class="small" style="margin-top:10px"></div>`;
-    $('#dbB').onclick=async()=>{const all={};for(const c of['config','staff','products','customers','orders','payments','closings','audit'])all[c]=await S.store.query(c,{limit:LIMIT}).catch(()=>[]);audit('Backup downloaded','database',null,null);saveFile(`laundry-tracker-backup-${today()}.json`,JSON.stringify({exportedAt:nowISO(),...all},null,1))};
+    $('#dbB').onclick=async()=>{const all={};for(const c of S._store?.kind==='firebase'?['config','access','staff','products','customers','orders','payments','closings','auditLogs']:['config','staff','products','customers','orders','payments','closings','audit'])all[c]=await S.store.query(c,{limit:LIMIT}).catch(()=>[]);audit('Backup downloaded','database',null,null);saveFile(`laundry-tracker-backup-${today()}.json`,JSON.stringify({exportedAt:nowISO(),...all},null,1))};
     $('#dbR').onclick=async()=>{const out=$('#dbOut');let fixed=0;const l=orders().filter(o=>o.status!=='Void');out.textContent=`Checking ${l.length} orders…`;for(const o of l){const before=o.totalPaid;const r=await syncPaid(o.orderId);if(r&&C(r.totalPaid)!==C(before))fixed++}audit('Balances recalculated','database',null,{checked:l.length,fixed});out.textContent=`Checked ${l.length} orders against their payment records. ${fixed} corrected.`};
     $('#dbT').onclick=()=>{$('#dbOut').innerHTML=runChecks().map(([n,ok,d])=>`<div style="color:${ok?'var(--green)':'var(--red)'}">${ok?'PASS':'FAIL'} · ${esc(n)} <span class="mut">${esc(d)}</span></div>`).join('')}});
  }};
@@ -897,7 +956,7 @@ const AU={from:addDays(today(),-6),to:today(),q:''};
 V.audit={title:'Audit log',owner:true,mount(el){
   el.innerHTML=`<div class="card"><div class="filters"><label class="f">From<input type="date" id="auF"></label><label class="f">To<input type="date" id="auT"></label><label class="f">Filter<input id="auQ" placeholder="Action, staff or record"></label></div><div class="scroll"><table class="t stack"><thead><tr><th>Time</th><th>Staff</th><th>Action</th><th>Record</th><th>Before</th><th>After</th></tr></thead><tbody id="auB"><tr><td colspan="6"><div class="empty">Loading…</div></td></tr></tbody></table></div></div>`;
   $('#auF',el).value=AU.from;$('#auT',el).value=AU.to;$('#auQ',el).value=AU.q;$('#auF',el).onchange=e=>{AU.from=e.target.value;this.load()};$('#auT',el).onchange=e=>{AU.to=e.target.value;this.load()};$('#auQ',el).oninput=e=>{AU.q=e.target.value;this.draw()};this.load()},
- async load(){const docs=await S.store.query('audit',{where:[['date','>=',AU.from||'0000'],['date','<=',AU.to||'9999']],limit:400}).catch(()=>[]);this.rows=docs.flatMap(d=>d.entries||[]).sort((a,b)=>String(b.timestamp).localeCompare(a.timestamp));this.draw()},
+ async load(){const w={where:[['date','>=',AU.from||'0000'],['date','<=',AU.to||'9999']]};const fb=S._store?.kind==='firebase';const docs=await S.store.query(fb?'auditLogs':'audit',{...w,limit:fb?1000:400}).catch(()=>[]);this.rows=(fb?docs:docs.flatMap(d=>d.entries||[])).sort((a,b)=>String(b.timestamp).localeCompare(a.timestamp));this.draw()},
  draw(){const q=AU.q.trim().toLowerCase();const j=v=>v==null?'—':`<code class="j">${esc(JSON.stringify(v).slice(0,300))}</code>`;const l=(this.rows||[]).filter(e=>!q||JSON.stringify(e).toLowerCase().includes(q)).slice(0,500);
   $('#auB').innerHTML=l.map(e=>`<tr><td>${esc(fmtDT(e.timestamp))}</td><td>${esc(e.performedBy)}${e.ownerMode?' <span class="pill bl">owner</span>':''}</td><td><b>${esc(e.action)}</b></td><td>${esc(e.affectedRecord)}</td><td>${j(e.oldValues)}</td><td>${j(e.newValues)}</td></tr>`).join('')||emptyRow(6,'No audit entries in this range.')}};
 
@@ -905,14 +964,29 @@ V.audit={title:'Audit log',owner:true,mount(el){
 async function boot(){
   let db=null;
   if(window.claude?.use){try{db=await Promise.race([window.claude.use('db'),sleep(25000).then(()=>null)])}catch{db=null}try{S.dl=await Promise.race([window.claude.use('downloads'),sleep(8000).then(()=>null)])}catch{}}
-  S.store=db?new Cloud(db):new Local();
-  const load=setTimeout(()=>{if(!S.fresh.config){S.err="Can't reach the database yet. Check the internet connection; the app keeps trying.";S.screen='';if(S.config)decide();else root.innerHTML=`<div class="loading">${esc(S.err)}</div>`}},10000);
-  const sub=(key,col,o,after)=>S.store.watch(col,o,(rows,meta)=>{S[key]=rows;if(!meta?.fromCache){S.fresh[key]=true;if(key==='configRows'){S.fresh.config=true;clearTimeout(load);if(S.err?.startsWith("Can't reach"))S.err=''}}after?.();schedule()},e=>{console.warn(key,e);if(e?.code==='revoked'||e?.code==='unavailable')S.err='Lost the connection to the database. Reload the page to reconnect.';else if(e?.code==='resource_exhausted')S.err='The database is busy. Some lists may be incomplete.';if(key==='configRows'){S.fresh.config=true;clearTimeout(load)}schedule()});
-  sub('configRows','config',{});sub('staff','staff',{limit:200});sub('products','products',{limit:300});sub('customers','customers',{orderBy:'name',limit:LIMIT});
-  sub('recent','orders',{orderBy:'receivedAt',dir:'desc',limit:LIMIT});sub('open','orders',{where:[['open','==',true]],limit:LIMIT});sub('pending','orders',{where:[['delivered','==',false]],limit:LIMIT});
-  sub('payments','payments',{orderBy:'paidAt',dir:'desc',limit:LIMIT});sub('closings','closings',{orderBy:'closingDate',dir:'desc',limit:400});
-  addEventListener('unhandledrejection',e=>{const r=e.reason;if(r&&r.code==='invalid_argument'&&/permission|level|write/i.test(r.message||'')){S.readonly=true;chrome()}if(r&&r.code==='quota_exceeded')toast('Database is full: '+(r.message||'')+' Download a backup and ask for help archiving old records.','bad')});
+  if(db){S.store=new Cloud(db);startData()}
+  else if(FIREBASE_CONFIG.apiKey&&!/[?&]mode=local\b/.test(location.search)){
+    try{await startFirebase()}catch(e){console.error(e);root.innerHTML=`<div class="lock"><div class="card" style="max-width:460px"><h2>Can't connect</h2><p class="mut">Laundry Tracker couldn't reach its database. Check the internet connection, then reload.</p><button class="btn pri" onclick="location.reload()">Reload</button></div></div>`}}
+  else{S.store=new Local();startData()}
+  addEventListener('unhandledrejection',e=>{const r=e.reason;if(r&&((r.code==='invalid_argument'&&/permission|level|write/i.test(r.message||''))||r.code==='permission-denied')){toast('This account is not allowed to make that change.','bad');if(r.code==='invalid_argument'){S.readonly=true;chrome()}}if(r&&(r.code==='quota_exceeded'||r.code==='resource-exhausted'))toast('Database limit reached: '+(r.message||'')+' Download a backup.','bad')});
   window.__LT={calcOrder,payState,numKey,runChecks,S};
+}
+async function startFirebase(){
+  const base='https://www.gstatic.com/firebasejs/'+FB_VER+'/';
+  const[A,Au,F]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-firestore.js')]);
+  const app=A.initializeApp(FIREBASE_CONFIG);let fdb;
+  try{fdb=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}catch{fdb=F.getFirestore(app)}
+  FB={A,Au,F,app,auth:Au.getAuth(app)};S.store=new Fire(F,fdb);S.winFrom=addDays(today(),-FB_WINDOW_DAYS);
+  Au.onAuthStateChanged(FB.auth,u=>{const was=S.user?.uid;S.user=u;if(u&&!S.started)startData();if(!u&&was){location.reload();return}S.screen='';schedule()});
+}
+function startData(){
+  if(S.started)return;S.started=true;
+  const load=setTimeout(()=>{if(!S.fresh.config){S.err="Can't reach the database yet. Check the internet connection; the app keeps trying.";S.screen='';if(S.config)decide();else root.innerHTML=`<div class="loading">${esc(S.err)}</div>`}},10000);
+  const sub=(key,col,o,after)=>S.store.watch(col,o,(rows,meta)=>{S[key]=rows;if(!meta?.fromCache){S.fresh[key]=true;if(key==='configRows'){S.fresh.config=true;clearTimeout(load);if(S.err?.startsWith("Can't reach"))S.err=''}}after?.();schedule()},e=>{console.warn(key,e);if(e?.code==='permission-denied'){if(key==='configRows'||key==='staff')S.denied=true;else S.err='This account cannot read some records ('+key+').'}else if(e?.code==='revoked'||e?.code==='unavailable')S.err='Lost the connection to the database. Reload the page to reconnect.';else if(e?.code==='resource_exhausted')S.err='The database is busy. Some lists may be incomplete.';if(key==='configRows'){S.fresh.config=true;clearTimeout(load)}schedule()});
+  const fb=S._store.kind==='firebase',cutO=fb?new Date(parseYmd(S.winFrom)).toISOString():'';
+  sub('configRows','config',{});if(fb)sub('accessRows','access',{});sub('staff','staff',{limit:200});sub('products','products',{limit:300});sub('customers','customers',{orderBy:'name',limit:LIMIT});
+  sub('recent','orders',{...(fb?{where:[['receivedAt','>=',cutO]]}:{}),orderBy:'receivedAt',dir:'desc',limit:LIMIT});sub('open','orders',{where:[['open','==',true]],limit:LIMIT});sub('pending','orders',{where:[['delivered','==',false]],limit:LIMIT});
+  sub('payments','payments',{...(fb?{where:[['paidAt','>=',cutO]]}:{}),orderBy:'paidAt',dir:'desc',limit:LIMIT});sub('closings','closings',{orderBy:'closingDate',dir:'desc',limit:400});
 }
 boot();
 }

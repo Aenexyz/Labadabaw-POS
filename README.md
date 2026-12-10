@@ -2,7 +2,7 @@
 
 A web app for daily laundry shop operations: job orders, payments, accounts receivable, deliveries, customers and daily closing reports. The whole app is one file, `index.html`.
 
-**Live app:** https://claude.ai/artifact/JLGZL8cczWVGL3hhLMi3kU (claude.ai sign-in required; the owner shares access from the Share menu)
+**Run it:** host `index.html` (see Firebase setup below), or use the claude.ai version: https://claude.ai/artifact/JLGZL8cczWVGL3hhLMi3kU
 
 ## Features
 
@@ -18,34 +18,71 @@ A web app for daily laundry shop operations: job orders, payments, accounts rece
 - **Customers.** Customer list with an optional address, plus order history, total spending and outstanding balance.
 - **Reports and daily closing.** Daily, weekly and monthly reports. Charges count by order date; collections count by payment date. Totals by payment method. A daily closing saves a fixed snapshot of the day. Exports to CSV (opens in Excel; leading zeros kept), plus a printable report.
 - **Receipts.** A thermal-style receipt (80 mm) that downloads ready to print, or that staff can copy as text for SMS or chat.
-- **Owner controls (PIN).** Prices, products, services, staff, business info, staff PIN, editing orders, changing laundry numbers, voiding, re-closing a day, backups and the audit log.
+- **Owner controls.** On Firebase, the owner account password; on claude.ai, an owner PIN. They cover prices, products, services, staff, business info, staff PIN, editing orders, changing laundry numbers, voiding, re-closing a day, backups and the audit log.
 - **Audit log.** Every financial change is logged with the staff member, the time, and the values before and after.
 
-## How data is stored
+## Where the data is stored
 
-No Firebase or other external database is needed. When the app runs as a claude.ai artifact, it uses the artifact's built-in shared database. Every signed-in device sees the same records live.
+`index.html` picks its database automatically:
 
-- Staff need a claude.ai sign-in with **Contributor** (or higher) access to the artifact so they can record orders. View-only access can read records but not change them.
-- The database holds about 25,000 records in total (orders, payments, customers and logs). That is roughly a year at 30 orders a day. Download a backup monthly from **Settings → Database**.
-- Two staff saving the same laundry number at the same moment can't both succeed: the app briefly locks the number while it saves.
+| Where it's opened | Database | Who can use it |
+|---|---|---|
+| Your own website (GitHub Pages, Firebase Hosting, etc.) | **Firebase** (Firestore), project `labadabaw-pos` | Anyone who signs in with an allowed email + password |
+| claude.ai artifact link | claude.ai's built-in database | claude.ai accounts the artifact is shared with |
+| `index.html?mode=local` | This browser only (for trying it out and tests) | One device |
 
-**Opening `index.html` outside claude.ai** (straight from disk or from another host) runs it in **local mode**. Data is then saved only in that browser's local storage and isn't shared between devices. This is useful for trying the app or running the tests, not for running the shop. To run it on your own hosting with shared data, the small storage layer (`class Cloud` in `index.html`) would need to be swapped for another backend, such as Firebase Firestore or Supabase.
+The two online databases are **separate**: orders entered on the claude.ai link do not appear in the Firebase version, and the reverse. Pick one for the shop. For a standalone app, use Firebase.
 
-## First-time setup
+## Firebase setup (one time, about 15 minutes, free)
 
-1. Open the app. A setup screen asks for the business name, address, contact number, price per load, dryer price, staff names, an owner PIN (4–8 digits) and, optionally, detergent and fabcon prices.
-2. Each staff member picks their name on the sign-in screen. The owner can add a shared staff PIN in Settings.
-3. Owner-only screens ask for the owner PIN. Owner mode locks itself after 10 minutes.
+The Firebase config is already in `index.html` (`FIREBASE_CONFIG`). These values are public by design. Access is protected by sign-in and by `firestore.rules`.
 
-Security note: the PINs protect against changes inside the app. They are not strong security. Anyone with edit access to the artifact and technical skill could write to the database directly, so share the app only with people you trust.
+1. **Turn on sign-in.** In the Firebase console, open **Build → Authentication → Get started → Sign-in method** and enable **Email/Password**.
+2. **Create the accounts.** In **Authentication → Users → Add user**, create:
+   - the **owner** account (e.g. your own email), and
+   - a **shop** account for the counter device (e.g. `shop@yourdomain.com`). Staff share it and pick their name after signing in.
+3. **Create the database.** In **Build → Firestore Database → Create database**, choose a location near you (e.g. `asia-southeast1`, Singapore) and start in **production mode**.
+4. **Publish the security rules.** Open `firestore.rules` and replace `owner@example.com` with the owner's email (lowercase). Paste the whole file into **Firestore Database → Rules** and click **Publish**.
+5. **Host the app.** Either option works.
+   - **GitHub Pages:** in this repo open **Settings → Pages**, set Source to **Deploy from a branch**, branch **main**, folder **/ (root)**, and save. The app will be at `https://aenexyz.github.io/Labadabaw-POS/`. (A free GitHub account can only publish Pages from a public repository.)
+   - **Firebase Hosting:** `npm i -g firebase-tools`, then `firebase login`, then `firebase deploy --only hosting,firestore:rules --project labadabaw-pos` from this folder. You get `https://labadabaw-pos.web.app`.
+6. **Allow the web address.** In **Authentication → Settings → Authorized domains**, add `aenexyz.github.io` if you used GitHub Pages. Firebase Hosting domains are already allowed.
+7. **Set up the shop.** Open the app and sign in with the **owner** account. Fill in the setup screen: business name, prices, staff names and the **shop account email**.
+8. On the counter device, sign in with the **shop** account. Staff pick their name and start working.
 
-## Updating the live app
+### What each account can do (enforced by `firestore.rules`)
 
-The live app is published from `index.html`. After changing the file, republish it to the same artifact (ask Claude to publish the new version). Data in the database is kept across versions.
+- **Shop account:** add job orders and customers, add new products, record payments, mark orders paid and delivered, close the day.
+- **Owner account:** everything else. That includes changing prices and product prices, editing or voiding orders, changing laundry numbers, voiding payments, re-closing a day, managing staff and allowed accounts, and reading the audit log.
+- Payments can never be deleted. The owner can only mark one **voided**, with a reason.
+- Audit log entries are write-once.
+- On the shop device, **owner settings ask for the owner account password**. Owner mode signs itself out after 10 minutes.
+- Any account not on the allowed list sees "This account can't open the shop yet".
+
+To add or remove a shop account later, first create it in Firebase **Authentication**, then add its email in the app under **Settings → Sign-in accounts** (owner only).
+
+### Staying within the free plan
+
+Firebase's free Spark plan includes 50,000 document reads and 20,000 writes per day, and 1 GiB of storage. To stay within it, each device keeps only the **last 21 days** of orders and payments loaded (`FB_WINDOW_DAYS`), plus every order that is unpaid or not yet delivered. Older records are fetched only when you search by date or open a customer's history. Usage is shown in the Firebase console under **Firestore → Usage**.
+
+Download a backup regularly from **Settings → Database → Download full backup**.
+
+### Other notes
+
+- Laundry numbers are kept as text (`0088` stays `0088`). Each number can be used once: the number is the order's document ID and is saved in a transaction, so two devices can't take the same number at the same moment.
+- Firebase SDK version: pinned to `12.19.0` (`FB_VER`), loaded from `gstatic.com`.
+
+## Updating the app
+
+- **GitHub Pages:** push to `main` and the site updates within a minute or two.
+- **Firebase Hosting:** run `firebase deploy --only hosting`.
+- **claude.ai artifact:** republish `index.html` to the same artifact.
+
+Data is kept across updates.
 
 ## Tests
 
-Browser tests in `tests/` use [Playwright](https://playwright.dev/python/). They run the app in local mode:
+Browser tests in `tests/` use [Playwright](https://playwright.dev/python/). Most run the app in local mode. `test_firebase_mode.py` runs it against a stand-in Firebase (`tests/fake_firebase/`) that enforces the same access rules as `firestore.rules`:
 
 ```bash
 pip install playwright
@@ -55,6 +92,8 @@ python tests/test_payments_next_day.py       # next-day payment counts in that d
 python tests/test_job_orders.py              # Job Orders: mark paid (GCash), mark delivered, collect-then-deliver
 python tests/test_new_product.py             # add a new product from Add Laundry, duplicate names reuse the existing one
 python tests/test_address.py                 # optional customer address, auto-fill, receipt
+python tests/test_firebase_mode.py           # sign-in, unknown accounts blocked, owner setup, shop account limits,
+                                             # same-moment duplicate number blocked, owner unlock on the shop device
 ```
 
 The owner can also run the pricing checks from inside the app: **Settings → Database → Run calculation checks**. They cover ₱600, ₱650 and ₱705 totals, the ₱205 balance, status changes, and laundry number handling.

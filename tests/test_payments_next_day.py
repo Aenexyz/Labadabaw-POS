@@ -3,7 +3,7 @@ from playwright.async_api import async_playwright
 import os
 INDEX='file://'+os.path.abspath(os.path.join(os.path.dirname(__file__),'..','index.html'))
 CHROME=os.environ.get('CHROME') or None  # path to Chrome/Chromium; None = Playwright's bundled browser
-URL=INDEX
+URL=INDEX+'?mode=local'
 async def order(pg,num,name,loads,init):
   await pg.goto(URL+'#new');await pg.wait_for_selector('#fNum');await pg.fill('#fNum',num)
   await pg.click('#fType button[data-v=Regular]');await pg.fill('#fName',name);await pg.wait_for_timeout(150)
