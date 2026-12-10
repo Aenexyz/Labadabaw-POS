@@ -40,15 +40,19 @@ The Firebase config is already in `index.html` (`FIREBASE_CONFIG`). These values
 1. **Turn on sign-in.** In the Firebase console, open **Build → Authentication → Get started → Sign-in method** and enable **Email/Password**.
 2. **Create the accounts.** In **Authentication → Users → Add user**, create:
    - the **owner** account (e.g. your own email), and
-   - a **shop** account for the counter device (e.g. `shop@yourdomain.com`). Staff share it and pick their name after signing in.
+   - the **shop** account. Staff sign in with username **Labadabaw** and the shop's short password. In Firebase, create it as:
+     - Email: `labadabaw@labadabaw-pos.firebaseapp.com`
+     - Password: the shop's short password followed by `#labadabaw`
+
+     (Firebase needs an email and at least 6 characters, so the app turns the username into that email and adds `#labadabaw` to the password. These are set by `SHOP_USER`, `SHOP_DOMAIN` and `PASS_SUFFIX` in `index.html`. Keep the actual password out of this repository.)
 3. **Create the database.** In **Build → Firestore Database → Create database**, choose a location near you (e.g. `asia-southeast1`, Singapore) and start in **production mode**.
 4. **Publish the security rules.** Open `firestore.rules` and replace `owner@example.com` with the owner's email (lowercase). Paste the whole file into **Firestore Database → Rules** and click **Publish**.
 5. **Host the app.** Either option works.
    - **GitHub Pages:** in this repo open **Settings → Pages**, set Source to **Deploy from a branch**, branch **main**, folder **/ (root)**, and save. The app will be at `https://aenexyz.github.io/Labadabaw-POS/`. (A free GitHub account can only publish Pages from a public repository.)
    - **Firebase Hosting:** `npm i -g firebase-tools`, then `firebase login`, then `firebase deploy --only hosting,firestore:rules --project labadabaw-pos` from this folder. You get `https://labadabaw-pos.web.app`.
 6. **Allow the web address.** In **Authentication → Settings → Authorized domains**, add `aenexyz.github.io` if you used GitHub Pages. Firebase Hosting domains are already allowed.
-7. **Set up the shop.** Open the app and sign in with the **owner** account. Fill in the setup screen: business name, prices, staff names and the **shop account email**.
-8. On the counter device, sign in with the **shop** account. Staff pick their name and start working.
+7. **Set up the shop.** Open the app, type the **owner email** as the username, and enter the owner password. Fill in the setup screen: business name, prices and staff names. The shop account is already filled in.
+8. On each counter device, sign in once with username **Labadabaw** and the shop password. The device stays signed in after that. Staff pick their name and start working.
 
 ### What each account can do (enforced by `firestore.rules`)
 
@@ -59,7 +63,9 @@ The Firebase config is already in `index.html` (`FIREBASE_CONFIG`). These values
 - On the shop device, **owner settings ask for the owner account password**. Owner mode signs itself out after 10 minutes.
 - Any account not on the allowed list sees "This account can't open the shop yet".
 
-To add or remove a shop account later, first create it in Firebase **Authentication**, then add its email in the app under **Settings → Sign-in accounts** (owner only).
+To add another shop login later (e.g. username `Branch2`), create it in Firebase **Authentication** as `branch2@labadabaw-pos.firebaseapp.com`, with its short password + `#labadabaw`. Then add `Branch2` in the app under **Settings → Sign-in accounts** (owner only). Removing it there locks that login out.
+
+A short shop password is easy to guess, so keep the app's web address to the shop. If it ever leaks, change the password in Firebase Authentication (the new short password + `#labadabaw`) and sign in again on each device.
 
 ### Staying within the free plan
 

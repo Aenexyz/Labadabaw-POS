@@ -1,5 +1,5 @@
 """Firebase mode, against a stand-in Firebase that enforces the same rules as firestore.rules.
-Owner = owner@test.ph / ownerpw, shop = shop@test.ph / shoppw."""
+Owner = owner@test.ph / ownerpw, shop = username Labadabaw / testpin (test-only password)."""
 import asyncio,os
 from playwright.async_api import async_playwright
 HERE=os.path.dirname(os.path.abspath(__file__))
@@ -9,7 +9,7 @@ async def fake(route):
   name=route.request.url.rsplit('/',1)[-1]
   await route.fulfill(path=os.path.join(HERE,'fake_firebase',name),content_type='text/javascript',headers={'Access-Control-Allow-Origin':'*'})
 async def login(pg,email,pw):
-  await pg.wait_for_selector('#lg');await pg.fill('#lgE',email);await pg.fill('#lgP',pw);await pg.click('#lg button.pri')
+  await pg.wait_for_selector('#lg');await pg.fill('#lgE',email);await pg.fill('#lgP',pw);await pg.click('#lg button.go')
 async def order(pg,num,loads,init):
   await pg.click('.addbig');await pg.wait_for_selector('#fNum');await pg.fill('#fNum',num);await pg.fill('#fLoads',str(loads));await pg.fill('#fInit',str(init));await pg.click('#bSave')
 async def main():
@@ -22,18 +22,18 @@ async def main():
     await login(pg,'stranger@test.ph','strangerpw');await pg.wait_for_selector('#dnO');print('1 stranger blocked: OK')
     await pg.click('#dnO');await pg.wait_for_selector('#lg')
     # 2. wrong password
-    await pg.fill('#lgE','owner@test.ph');await pg.fill('#lgP','nope');await pg.click('#lg button.pri');await pg.wait_for_timeout(200);print('2 wrong password msg:',await pg.text_content('#lgX'))
+    await pg.fill('#lgE','owner@test.ph');await pg.fill('#lgP','nope');await pg.click('#lg button.go');await pg.wait_for_timeout(200);print('2 wrong password msg:',await pg.text_content('#lgX'))
     # 3. owner sets up the shop
-    await pg.fill('#lgP','ownerpw');await pg.click('#lg button.pri');await pg.wait_for_selector('#su')
-    await pg.fill('#suName','Labadabaw');await pg.fill('#suStaff','Ana\nBen');await pg.fill('#suAcc','shop@test.ph');await pg.fill('#suDet','20');await pg.click('#su button.big')
+    await pg.fill('#lgP','ownerpw');await pg.click('#lg button.go');await pg.wait_for_selector('#su')
+    await pg.fill('#suName','Labadabaw');await pg.fill('#suStaff','Ana\nBen');print('  setup prefills shop account:',await pg.input_value('#suAcc'));await pg.fill('#suDet','20');await pg.click('#su button.big')
     await pg.wait_for_selector('.staffgrid button');await pg.click('.staffgrid button:has-text("Ana")');await pg.click('#lkGo');await pg.wait_for_selector('.addbig')
     print('3 owner badge:',await pg.text_content('#ownBadge'))
     await order(pg,'0088',3,500);await pg.wait_for_selector('.md h2:has-text("saved")');await pg.click('.md [data-close]:has-text("Done")')
     # sign out owner
     await pg.click('#sfOut');await pg.wait_for_selector('#lg')
     # 4. shop account
-    await login(pg,'shop@test.ph','shoppw');await pg.wait_for_selector('.staffgrid button');await pg.click('.staffgrid button:has-text("Ben")');await pg.click('#lkGo');await pg.wait_for_selector('.jo')
-    print('4 shop sees order:',await pg.locator('.jo').count(),'card(s)')
+    await pg.wait_for_selector('#lg');print('4 username prefilled:',await pg.input_value('#lgE'));await pg.fill('#lgP','testpin');await pg.click('#lg button.go');await pg.wait_for_selector('.staffgrid button');await pg.click('.staffgrid button:has-text("Ben")');await pg.click('#lkGo');await pg.wait_for_selector('.jo')
+    print('  shop sees order:',await pg.locator('.jo').count(),'card(s)')
     await order(pg,'0089',2,0);await pg.wait_for_selector('.md h2:has-text("saved")');await pg.click('.md [data-close]:has-text("Done")')
     await pg.click('.jo:has-text("0089") [data-qp]');await pg.click('.paygrid button[data-v=Maya]');await pg.click('#qpOk');await pg.wait_for_timeout(300)
     await pg.click('.jo:has-text("0089") [data-dl]');await pg.wait_for_timeout(300)
