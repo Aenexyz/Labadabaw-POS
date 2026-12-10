@@ -347,8 +347,8 @@ const numUsed=(n,except)=>orders().find(o=>o.numberKey===numKey(n)&&o.orderId!==
 /* ---------- session: staff + owner ---------- */
 let ME=null;try{ME=JSON.parse(ls.get('lt_staff'))}catch{}
 const me=()=>ME||{id:'',name:'Unknown'};
-let ownerUntil=0;const isOwner=()=>S.ownerUser||Date.now()<ownerUntil;
-const isRoleOwner=()=>ME?.role==='owner';
+/* owner powers come only from the Owner button (or a one-time owner password), even when the device is signed in with the owner email */
+let ownerUntil=0;const isRoleOwner=()=>ME?.role==='owner';const isOwner=()=>(S.ownerUser&&isRoleOwner())||Date.now()<ownerUntil;
 function ownerLock(){ownerUntil=0;if(S.ownerStore){S.ownerStore=null;FB?.Au.signOut(FB.oauth).catch(()=>{})}}
 async function hashPin(pin,salt){const b=new TextEncoder().encode(salt+':'+pin);try{const h=await crypto.subtle.digest('SHA-256',b);return[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch{let h=2166136261;for(const c of b)h=Math.imul(h^c,16777619)>>>0;return'f'+h.toString(16)}}
 async function pinOk(pin,which='owner'){const c=cfg();const h=which==='owner'?c.ownerPinHash:c.staffPinHash;return!!h&&(await hashPin(String(pin),c.pinSalt||''))===h}
@@ -474,7 +474,7 @@ addEventListener('offline',()=>{S.wasOffline=true;if(S.screen==='app')chrome()})
 addEventListener('online',()=>{if(S.screen==='app'){chrome();if(S.wasOffline)toast(PEND?'Back online — uploading changes…':'Back online','good')}if(!PEND)S.wasOffline=false});
 function chrome(){
   if(S.screen!=='app')return;$('#bizName').textContent=cfg().businessName||'';$('#whoName').textContent=me().name;
-  $('#ownBadge').innerHTML=isRoleOwner()?'':S.ownerUser?`<span class="pill bl">Owner account</span>`:isOwner()?`<button class="btn sm" id="ownLock" title="Leave owner mode">${ic('lock',16)}Owner mode</button>`:'';
+  $('#ownBadge').innerHTML=isRoleOwner()?'':isOwner()?`<button class="btn sm" id="ownLock" title="Leave owner mode">${ic('lock',16)}Owner mode</button>`:'';
   if(isOwner()&&$('#ownLock'))$('#ownLock').onclick=()=>{ownerLock();chrome();route(true);toast('Owner mode locked')};
   const k=S._store?.kind;$('#sideFoot').innerHTML=k==='firebase'?`Firebase · syncs live<br>Signed in as ${esc(shownUser(S.user?.email))}<br><button class="lnk" id="sfOut" style="color:#cfe0ff">Sign out of this device</button>`:k==='cloud'?'Shared database · syncs live':'Local mode · this device only';$('#sfOut')&&($('#sfOut').onclick=signOutAll);
   const b=[];if(S._store?.kind==='firebase'&&!navigator.onLine)b.push(['','Offline — keep working. Everything is saved on this device'+(PEND?` (${PEND} change${PEND==1?'':'s'} waiting)`:'')+' and uploads automatically when the internet is back.']);else if(S._store?.kind==='firebase'&&PEND>2)b.push(['note',`Uploading ${PEND} changes…`]);if(S._store?.kind==='local')b.push(['note','Local mode: data is saved in this browser only. Open the published app on claude.ai while signed in to use the shared database.']);if(S.readonly)b.push(['','This account can view the records but not change them. Ask the owner to share the app with Contributor or Editor access.']);if(S.err)b.push(['',S.err]);
