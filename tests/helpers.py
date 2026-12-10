@@ -59,7 +59,7 @@ def check(label,got,exp):
   ok=got==exp;print(('PASS' if ok else 'FAIL'),label,'' if ok else f'(got {got!r}, expected {exp!r})');return ok
 
 async def switch_user(pg):
-  await pg.click('#whoBtn');await pg.click('#askOk');await pg.wait_for_selector('.staffgrid button')
+  await pg.click('#whoBtn');await pg.click('#csSw');await pg.wait_for_selector('.staffgrid button')
 
 async def owner_login(pg,pin='1234',password=None):
   """Use the Owner button on the "Who's working?" screen (PIN locally, owner password on Firebase)."""

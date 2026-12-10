@@ -70,10 +70,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Daily closings: staff close a day; only the owner re-closes.
+    // Daily closings (CLOSE SHOP): staff save the day's snapshot and may close
+    // again later the same day with newer figures. Never deleted.
     match /closings/{id} {
-      allow read, create: if isStaff();
-      allow update: if isOwner();
+      allow read, create, update: if isStaff();
       allow delete: if false;
     }
 

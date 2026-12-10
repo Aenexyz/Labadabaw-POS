@@ -20,6 +20,7 @@ After signing in, each person picks their name on the **"Who's working?"** scree
 
 Owner access lasts 12 hours, or until **Owner → Leave owner access**. If staff tap an owner-only action (e.g. Edit on a job order), the app asks for the owner password for that one action.
 
+- **CLOSE SHOP.** The person button (top right) opens today's loads, sales, collected and unpaid totals, with a big red **CLOSE SHOP** button. It saves the day's fixed snapshot (the daily closing the owner sees in Reports), then returns to "Who's working?". Closing again later the same day updates the snapshot with the newest figures. **Switch user only** changes the person without closing.
 - **Dashboard (owner).** Today and this week (Mon–Sun) at a glance: loads, sales, collected and unpaid. Also a day-by-day bar for the week, everything unpaid right now, and low-stock warnings. Pick any date to look back.
 - **Reports (owner).** Daily, weekly or monthly:
   - laundry charges by type and payments by method
@@ -83,8 +84,8 @@ The Firebase config is already in `index.html` (`FIREBASE_CONFIG`). These values
 
 ### What each account can do (enforced by `firestore.rules`)
 
-- **Shop account:** add job orders and customers, record payments, mark orders paid and delivered, lower product stock (when products are used), close the day.
-- **Owner account:** everything else. That includes adding products, setting stock, changing prices and product prices, editing or voiding orders, changing laundry numbers, voiding payments, re-closing a day, managing staff and allowed accounts, and reading the audit log.
+- **Shop account:** add job orders and customers, record payments, mark orders paid and delivered, lower product stock (when products are used), close the shop (save or update the daily closing).
+- **Owner account:** everything else. That includes adding products, setting stock, changing prices and product prices, editing or voiding orders, changing laundry numbers, voiding payments, managing staff and allowed accounts, and reading the audit log.
 - Payments can never be deleted. The owner can only mark one **voided**, with a reason.
 - Audit log entries are write-once.
 - On the shop device, **owner settings ask for the owner account password**. Owner mode signs itself out after 10 minutes.
@@ -138,6 +139,7 @@ pip install playwright
 python -m playwright install chromium        # or set CHROME=/path/to/chrome
 python tests/test_smoke.py                   # mandatory tests 1-4 and 7-10: 600/650/705, 205 balance, dryer runs, duplicates, renumbering, price change
 python tests/test_payments_next_day.py       # tests 5-6: next-day payment counts in that day's collections; two orders stay separate
+python tests/test_close_shop.py              # CLOSE SHOP saves the day's snapshot, closes again with newer figures, goes to Who's working
 python tests/test_job_orders.py              # staff menu, owner-only pages, mark paid/delivered, edit, remove, detailed reports
 python tests/test_new_product.py             # simple Add Laundry, owner adds a product with stock, stock goes down/up, staff view-only
 python tests/test_address.py                 # customer address copied to the order and the receipt
