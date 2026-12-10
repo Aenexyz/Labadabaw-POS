@@ -11,8 +11,8 @@ async def main():
     await pg.reload();await pg.wait_for_selector('.jo');await mark_paid(pg,'100')
     o={x['no']:x for x in await orders(pg)}
     check('TEST 6: paying order 100 leaves 101 unpaid',(o['100']['status'],o['101']['status'],o['101']['bal']),('Paid','Unpaid',200))
-    await pg.goto(LOCAL+'#dashboard');await pg.wait_for_timeout(500);t=await pg.text_content('#dAct')
-    check("TEST 5: yesterday's order paid today counts as payment for earlier orders",'Payments for earlier orders₱400.00' in t,True)
-    check("TEST 5: today's charges exclude it",'Total charges₱200.00' in await pg.text_content('#kFin'),True)
+    await owner_login(pg);await pg.wait_for_timeout(400)
+    kd=await pg.text_content('#kDay');check("TEST 5: today's sales exclude yesterday's order",'Sales₱200.00' in kd,True);check("TEST 5: the payment counts in today's collected",'Collected₱400.00' in kd,True)
+    await pg.goto(LOCAL+'#reports');await pg.wait_for_timeout(500);check("TEST 5: report lists it as payment for previous orders",'Payments received for previous orders₱400.00' in await pg.text_content('#rpPm'),True)
     check('no page errors',pg.errs,[]);await b.close()
 asyncio.run(main())

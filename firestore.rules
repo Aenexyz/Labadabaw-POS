@@ -30,10 +30,14 @@ service cloud.firestore {
     match /access/{id} { allow read: if isStaff(); allow write: if isOwner(); }
     match /staff/{id}  { allow read: if isStaff(); allow write: if isOwner(); }
 
-    // Staff may add new products; only the owner changes prices or removes them.
+    // Products: the owner adds them and sets prices and stock. Staff may only
+    // lower the stock count (it goes down when a job order uses a product).
     match /products/{id} {
-      allow read, create: if isStaff();
-      allow update, delete: if isOwner();
+      allow read: if isStaff();
+      allow create, delete: if isOwner();
+      allow update: if isOwner() || (isStaff()
+        && onlyChanges(['stock'])
+        && request.resource.data.stock <= resource.data.stock);
     }
 
     match /customers/{id} {

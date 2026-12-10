@@ -23,7 +23,9 @@ async def main():
     check('next number suggested',await pg.text_content('#fSug'),'Next: 0091');await pg.click('#bCancel')
     if await pg.locator('#askOk').count(): await pg.click('#askOk')
     # TEST 7: price change keeps old orders
-    await pg.goto(LOCAL+'#products');await pg.wait_for_selector('#sList [data-el]');await pg.click('#sList [data-el]');await pg.fill('#opin','1234');await pg.click('#opf button.pri')
+    await owner_login(pg)
+    check('owner menu shows only Dashboard and Reports',await pg.evaluate("[...document.querySelectorAll('.nav a')].map(a=>a.dataset.h)"),['dashboard','reports'])
+    await pg.goto(LOCAL+'#products');await pg.wait_for_selector('#sList [data-el]');await pg.click('#sList [data-el]')
     await pg.wait_for_selector('#spP');await pg.fill('#spP','220');await pg.click('#spf button.go');await pg.wait_for_timeout(250)
     check('TEST 7: price now 220, old order still 600',(await pg.evaluate("__LT.S.config.pricePerLoad"),await pg.evaluate("__LT.S.recent.find(o=>o.laundryNumber==='0086').standardSubtotal")),(220,600))
     # TEST 10: renumber + audit

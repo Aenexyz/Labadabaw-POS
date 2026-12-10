@@ -6,6 +6,33 @@ A web app for daily laundry shop operations: job orders, payments, accounts rece
 
 ## Features
 
+### Who sees what
+
+After signing in, each person picks their name on the **"Who's working?"** screen. The **Owner** button there asks for the owner password (on claude.ai or in local mode, the owner PIN).
+
+| | Staff | Owner |
+|---|---|---|
+| Menu | Job Orders, Customers, Products | Dashboard, Reports |
+| Job orders | Add laundry, mark paid, mark delivered | Also edit and remove (from the job order card, or via Dashboard → Job orders) |
+| Customers | View the list and history | Add and edit |
+| Products | View prices and stock | Add and edit products and prices, set stock, **+ Stock** when deliveries arrive |
+| Dashboard and Reports | — | Yes. Dashboard → **Manage** also opens Products & stock, Customers, Unpaid list, All records, Payments, Settings and Audit log |
+
+Owner access lasts 12 hours, or until **Owner → Leave owner access**. If staff tap an owner-only action (e.g. Edit on a job order), the app asks for the owner password for that one action.
+
+- **Dashboard (owner).** Today and this week (Mon–Sun) at a glance: loads, sales, collected and unpaid. Also a day-by-day bar for the week, everything unpaid right now, and low-stock warnings. Pick any date to look back.
+- **Reports (owner).** Daily, weekly or monthly:
+  - laundry charges by type and payments by method
+  - payments for this period's orders vs. earlier orders
+  - receivables
+  - **what was sold** (loads, dryer runs, each product: quantity and sales)
+  - **by staff** (orders, loads, sales, collected)
+  - **top customers**
+  - day by day
+  - a full **job orders list**
+
+  Exports to CSV, prints a report, and records the daily closing.
+- **Stock.** Each product can have a stock count. It goes down automatically when a job order uses the product. It goes back up if the order is removed, or edited to use less. Low stock (5 or fewer by default; set per product) shows on the dashboard and on the product buttons.
 - **Job Orders home.** A big green **Add Laundry** button, then tiles for **Loads today**, Waiting for pickup, Unpaid and Delivered today. Each order is a card with **Mark paid** and **Mark delivered**, plus **Edit**, **Receipt** and **Remove** links.
 - **Add Laundry, kept short.** It asks for:
   - the laundry number, typed from the paper slip (letters allowed, leading zeros kept, duplicates blocked, next number suggested)
@@ -16,8 +43,8 @@ A web app for daily laundry shop operations: job orders, payments, accounts rece
   There is no payment, contact or address on this form. The total and the **Save** button stay at the bottom of the screen.
 - **Payments happen on the job order card.** **Mark paid** takes the full balance (Cash, GCash, Maya, Bank Transfer or Other, with an optional reference number). "Customer paying only part?" records a partial amount. Each payment is its own record. Payments are never overwritten or deleted, only cancelled with a reason.
 - **Edit / Remove job orders (owner).** Edit changes the name, loads, dryer runs, products and note, and links to changing the laundry number. Remove takes the order out of the job orders, receivables and totals, and cancels its payments. It stays in All Records as *Removed*, with the reason in the audit log.
-- **Products page** (side menu). Lists the additional products and add-ons (dryer, and others such as folding) with their prices. Anyone can add a product; the owner edits names and prices. New prices apply to new job orders only.
-- **Side menu** starts collapsed to icons. ☰ expands it, and the setting is remembered. Phones have a bottom bar: Orders, Add, Pay, More.
+- **Products & stock.** Lists products and add-ons (dryer, and others such as folding) with prices and stock. New prices apply to new job orders only.
+- **Side menu** starts collapsed to icons. ☰ expands it, and the setting is remembered. On phones, staff get a bottom bar (Orders, Add, Customers, Products); the owner gets Dashboard and Reports.
 - **Works offline** (hosted Firebase version). With no internet, staff keep adding orders, taking payments and marking deliveries. A banner shows how many changes are waiting, and everything uploads automatically when the connection is back. The app also *opens* without internet once it has been opened online on that device.
 - **Accounts receivable, customers (with an optional address), reports and daily closing, CSV export, thermal receipts, audit log**: as before.
 
@@ -56,8 +83,8 @@ The Firebase config is already in `index.html` (`FIREBASE_CONFIG`). These values
 
 ### What each account can do (enforced by `firestore.rules`)
 
-- **Shop account:** add job orders and customers, add new products, record payments, mark orders paid and delivered, close the day.
-- **Owner account:** everything else. That includes changing prices and product prices, editing or voiding orders, changing laundry numbers, voiding payments, re-closing a day, managing staff and allowed accounts, and reading the audit log.
+- **Shop account:** add job orders and customers, record payments, mark orders paid and delivered, lower product stock (when products are used), close the day.
+- **Owner account:** everything else. That includes adding products, setting stock, changing prices and product prices, editing or voiding orders, changing laundry numbers, voiding payments, re-closing a day, managing staff and allowed accounts, and reading the audit log.
 - Payments can never be deleted. The owner can only mark one **voided**, with a reason.
 - Audit log entries are write-once.
 - On the shop device, **owner settings ask for the owner account password**. Owner mode signs itself out after 10 minutes.
@@ -111,8 +138,8 @@ pip install playwright
 python -m playwright install chromium        # or set CHROME=/path/to/chrome
 python tests/test_smoke.py                   # mandatory tests 1-4 and 7-10: 600/650/705, 205 balance, dryer runs, duplicates, renumbering, price change
 python tests/test_payments_next_day.py       # tests 5-6: next-day payment counts in that day's collections; two orders stay separate
-python tests/test_job_orders.py              # loads tile, mark paid/delivered, edit, remove, side menu, products page
-python tests/test_new_product.py             # simple Add Laundry: customer dropdown, new product, one-time item, no payment fields
+python tests/test_job_orders.py              # staff menu, owner-only pages, mark paid/delivered, edit, remove, detailed reports
+python tests/test_new_product.py             # simple Add Laundry, owner adds a product with stock, stock goes down/up, staff view-only
 python tests/test_address.py                 # customer address copied to the order and the receipt
 python tests/test_firebase_mode.py           # sign-in, rules (test 11 duplicate), shop limits, owner unlock, offline work + upload
 python -m http.server 8765 & python tests/test_offline_start.py   # app opens with no internet

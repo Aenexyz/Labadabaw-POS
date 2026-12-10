@@ -57,3 +57,16 @@ def orders(pg):
 
 def check(label,got,exp):
   ok=got==exp;print(('PASS' if ok else 'FAIL'),label,'' if ok else f'(got {got!r}, expected {exp!r})');return ok
+
+async def switch_user(pg):
+  await pg.click('#whoBtn');await pg.click('#askOk');await pg.wait_for_selector('.staffgrid button')
+
+async def owner_login(pg,pin='1234',password=None):
+  """Use the Owner button on the "Who's working?" screen (PIN locally, owner password on Firebase)."""
+  await switch_user(pg);await pg.click('.owner-btn');await pg.click('#lkGo')
+  if password: await pg.wait_for_selector('#obP');await pg.fill('#obP',password);await pg.click('#obf button.pri')
+  else: await pg.wait_for_selector('#opin');await pg.fill('#opin',pin);await pg.click('#opf button.pri')
+  await pg.wait_for_selector('#kDay')
+
+async def staff_login(pg,name):
+  await switch_user(pg);await pick_staff(pg,name)
