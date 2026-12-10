@@ -28,5 +28,13 @@ async def main():
     check('after replacing: 216 + 220',await pg.evaluate(LEVELS),[216,220])
     await pg.goto(LOCAL+'#owner');await pg.wait_for_selector('#stGas');t=await pg.text_content('#stGas')
     check('settings lists tanks and the earlier tank','Tank 1' in t and 'Tank 2' in t and 'Earlier tank' in t and '220 uses' in t,True)
+    # owner moves tank 1's install date in Settings: orders before it stop counting
+    await pg.goto(LOCAL+'#owner');await pg.wait_for_selector('#stGasE');await pg.click('#stGasE');await pg.wait_for_selector('#geD')
+    check('install date field filled in',len(await pg.input_value('#geD')),16)
+    later=await pg.evaluate("(()=>{const d=new Date(Date.now()+30e3);const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())})()")
+    await pg.fill('#geD',two);await pg.fill('#geU','0');await pg.click('#gef button.go');await pg.wait_for_timeout(300)
+    check('settings shows tank 1 install date','Tank 1 installed' in await pg.text_content('#stGas'),True)
+    await pg.goto(LOCAL+'#dashboard');await pg.wait_for_selector('#gasC figure');await pg.wait_for_timeout(300)
+    check('install date shown on the card',await pg.evaluate("document.querySelector('#gasC .kv b').textContent.startsWith('Tank 1:')"),True)
     check('no page errors',pg.errs,[]);await pg.goto(LOCAL+'#dashboard');await pg.wait_for_selector('#gasC figure');await pg.wait_for_timeout(300);await pg.locator('#gasC').screenshot(path='/tmp/gas3.png');await b.close()
 asyncio.run(main())
