@@ -78,6 +78,15 @@ Download a backup regularly from **Settings → Database → Download full backu
 - Laundry numbers are kept as text (`0088` stays `0088`). Each number can be used once: the number is the order's document ID and is saved in a transaction, so two devices can't take the same number at the same moment.
 - Firebase SDK version: pinned to `12.19.0` (`FB_VER`), loaded from `gstatic.com`.
 
+## Home-screen app icon
+
+The app can be installed like a phone app. `manifest.webmanifest` and the icons in `icons/` provide it.
+
+- **Android / Chrome (phone or computer):** the Job Orders screen shows **Install app**. You can also use the Chrome menu → **Add to Home screen** / **Install app**. The Labadabaw icon then opens the app full-screen, without the browser bar.
+- **iPhone / iPad (Safari):** tap **Share → Add to Home Screen**.
+
+This works on the hosted site (GitHub Pages or Firebase Hosting), which uses https. It does not work when `index.html` is opened as a local file.
+
 ## Updating the app
 
 - **GitHub Pages:** push to `main` and the site updates within a minute or two.

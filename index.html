@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Laundry Tracker</title>
 <meta name="claude:search" content="Laundry Tracker is a counter app for a laundry shop. Staff record incoming job orders with their own paper laundry numbers, loads, dryer add-ons and products, take full, partial or pay-on-pickup payments, and follow accounts receivable. It has a blue and white dashboard, daily closing reports with CSV export, thermal-style receipts, customer records, owner PIN settings and an audit log. Similar to a laundromat POS or job order tracker.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#0d2f6e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Labadabaw">
+<meta name="application-name" content="Labadabaw">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -190,6 +199,11 @@ code.j{font-size:12px;overflow-wrap:anywhere;color:var(--mut)}
 
 <script>
 {
+/* ---------- install as an app (Chrome / Android "Add to Home screen") ---------- */
+let installEvt=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(curName==='today')V.today?.update()});
+addEventListener('appinstalled',()=>{installEvt=null;toast('Labadabaw app installed — open it from your home screen','good');if(curName==='today')V.today?.update()});
+const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -752,10 +766,15 @@ async function undoDelivered(orderId){const o=await findOrder(orderId);if(!o)ret
 /* ----- job orders (staff home) ----- */
 const TS={f:'today',q:''};
 V.today={title:'Job orders',mount(el){
-  el.innerHTML=`<a class="addbig" href="#new">${ic('plus',36)}Add Laundry</a><div class="tiles" id="tTiles"></div>
+  el.innerHTML=`<div id="tInst"></div><a class="addbig" href="#new">${ic('plus',36)}Add Laundry</a><div class="tiles" id="tTiles"></div>
   <div class="row" style="margin-bottom:12px"><input id="tQ" placeholder="Search laundry number or customer name" aria-label="Search job orders" style="flex:1"></div><p class="mut small" id="tHint" style="margin:-4px 0 10px"></p><div class="jos" id="tList"></div>`;
   $('#tQ',el).value=TS.q;$('#tQ',el).oninput=e=>{TS.q=e.target.value;V.today.update()}},
  update(){const t=today();const act=orders().filter(active);
+  const ib=$('#tInst');let dis=false;try{dis=ls.get('lt_inst_hide')==='1'}catch{}
+  if(ib&&!isStandalone()&&!dis&&(installEvt||isIOS())){if(!ib.firstChild){ib.innerHTML=`<div class="card row sp" style="margin-bottom:14px;padding:12px 14px;gap:10px"><span class="row" style="gap:12px;flex-wrap:nowrap"><img src="icons/icon-192.png" alt="" width="44" height="44" style="border-radius:11px;flex:none"><span><b>Put Labadabaw on your home screen</b><br><span class="mut small">${installEvt?'Opens like an app, without the browser bar.':'Tap the Share button, then "Add to Home Screen".'}</span></span></span><span class="row">${installEvt?'<button class="btn pri" id="instGo">Install app</button>':''}<button class="btn sm" id="instNo">Not now</button></span></div>`;
+      $('#instGo')&&($('#instGo').onclick=async()=>{const e=installEvt;if(!e)return;e.prompt();const r=await e.userChoice.catch(()=>null);installEvt=null;ib.innerHTML='';if(r?.outcome!=='accepted')toast('You can install it later from the browser menu → "Install app" or "Add to Home screen"')});
+      $('#instNo').onclick=()=>{ls.set('lt_inst_hide','1');ib.innerHTML=''}}}
+  else if(ib)ib.innerHTML='';
   const L={today:act.filter(o=>o.receivedDate===t||!isDel(o)||o.deliveredDate===t),wait:act.filter(o=>!isDel(o)),unpaid:act.filter(o=>C(o.remainingBalance)>0),done:act.filter(o=>o.deliveredDate===t)};
   const recToday=act.filter(o=>o.receivedDate===t).length;
   const tiles=[['today',"Today's laundry",L.today.length,recToday+' received today'],['wait','Waiting for pickup',L.wait.length,'Not yet delivered'],['unpaid','Unpaid',pesoC(L.unpaid.reduce((s,o)=>s+C(o.remainingBalance),0)),L.unpaid.length+' order'+(L.unpaid.length==1?'':'s')],['done','Delivered today',L.done.length,'Picked up']];
