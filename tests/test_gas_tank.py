@@ -21,5 +21,10 @@ async def main():
     await pg.click('#gasNew');await pg.wait_for_selector('#gnD');await pg.click('#gnf button.go');await pg.wait_for_timeout(500)
     t=await pg.text_content('#gasC');check('new tank: full again','220 of 220' in t and '100%' in t,True);check('last tank remembered','Last tank: 4 uses' in t,True)
     # low tank colours
+    # edit current tank: 76 already used
+    await pg.click('#gasCap');await pg.wait_for_selector('#geU');await pg.fill('#geU','76');await pg.click('#gef button.go');await pg.wait_for_timeout(400)
+    t=await pg.text_content('#gasC');check('76 already used: 144 of 220 left','144 of 220' in t and '76 already used' in t and '65%' in t,True)
+    await pg.goto(LOCAL+'#today');await add_order(pg,'0004','Rosa',loads=2,dryer=1);await pg.goto(LOCAL+'#dashboard');await pg.wait_for_selector('#gasC .gas-pct');await pg.wait_for_timeout(300)
+    check('new orders count on top: 141 left','141 of 220' in await pg.text_content('#gasC'),True)
     check('no page errors',pg.errs,[]);await b.close()
 asyncio.run(main())
