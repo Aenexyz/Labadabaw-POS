@@ -21,8 +21,8 @@ async def main():
     await owner_login(pg);await pg.wait_for_selector('#gasC figure');await pg.wait_for_timeout(400)
     check('gas: 2 sold loads + 3 villa + 2 house = 7 used',await pg.evaluate(LEVELS),[213])
     check("sales only count the job order (₱400)",'Sales₱400.00' in await pg.text_content('#kDay') and 'Loads2' in await pg.text_content('#kDay'),True)
-    await pg.goto(LOCAL+'#reports');await pg.wait_for_timeout(700);t=await pg.text_content('#rpL')
-    check('report lists villa/house loads as no charge','Villa loads (no charge)3' in t and 'House loads (no charge)2' in t and 'Total charges₱400.00' in t,True)
+    await pg.goto(LOCAL+'#reports');await pg.wait_for_timeout(700);t=await pg.text_content('#rpTot')+await pg.text_content('#rpL')
+    check('report lists villa/house loads as no charge','Villa loads (no charge) 3' in t and 'House loads (no charge) 2' in t and 'Total charges₱400.00' in t,True)
     # owner removes the villa entry
     await enter(pg,'Villa',1);await pg.wait_for_selector('[data-rmi]');n=await pg.locator('[data-rmi]').count();await pg.locator('[data-rmi]').first.click();await pg.wait_for_timeout(300)
     check('owner can remove an entry',await pg.locator('[data-rmi]').count(),n-1);await pg.keyboard.press('Escape')

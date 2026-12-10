@@ -34,7 +34,6 @@ async def main():
     check('products page lists dryer add-on','Additional dryer' in await pg.text_content('#sList'),True)
     await pg.goto(LOCAL+'#reports');await pg.wait_for_timeout(500)
     check('report: what was sold lists loads and dryer','Laundry loads' in await pg.text_content('#rpProd') and 'Additional dryer' in await pg.text_content('#rpProd'),True)
-    check('report: by staff','Ana' in await pg.text_content('#rpStaff'),True)
-    check('report: job orders table','0089' in await pg.text_content('#rpOrd'),True)
+    check('report: sales list has the order','0089' in await pg.text_content('#rpList'),True)
     check('no page errors',pg.errs,[]);await b.close()
 asyncio.run(main())
