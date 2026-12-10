@@ -207,6 +207,7 @@ code.j{font-size:12px;overflow-wrap:anywhere;color:var(--mut)}
 .st-ok{color:var(--green)}.st-warn{color:var(--amber)}.st-bad{color:var(--red)}.st-mut{color:var(--mut)}
 .bars.wk .br{grid-template-columns:84px minmax(0,1fr) auto}.bars .br.on span{font-weight:800;color:var(--blue)}
 .close-shop{width:100%;min-height:84px;font-size:clamp(24px,6vw,30px);font-weight:800;letter-spacing:.06em;background:#c42e27;border-color:#c42e27;color:#fff;border-radius:16px;justify-content:center}.close-shop:hover{background:#a8241e}
+.past{border-color:var(--blue);background:color-mix(in srgb,var(--bsoft) 55%,var(--card))}
 .loading{min-height:100vh;display:grid;place-items:center;color:var(--mut);font-weight:600}
 </style>
 
@@ -562,22 +563,28 @@ V.dashboard={title:'Dashboard',owner:true,mount(el){
   bindOpen($('#main'))}};
 /* ----- new job order (simple form: number, customer, loads, dryer count, products — payment is taken on the job order card) ----- */
 const NF={started:false};
-function resetNF(){Object.assign(NF,{started:true,number:'',numTouched:false,name:'',customerId:null,loads:1,svc:{},items:[],remarks:'',note:false});NF.number=nextNumber()}
+function resetNF(){Object.assign(NF,{started:true,number:'',numTouched:false,name:'',customerId:null,loads:1,svc:{},items:[],remarks:'',note:false,date:'',time:'',pastDelivered:true,pastPaid:false,pastMethod:'Cash'});NF.number=nextNumber()}
 function nextNumber(){const list=orders().filter(o=>o.laundryNumber).sort((a,b)=>String(b.receivedAt||'').localeCompare(String(a.receivedAt||'')));
   for(const o of list.slice(0,25)){const m=String(o.laundryNumber).match(/^(.*?)(\d+)(\D*)$/);if(!m)continue;let n=parseInt(m[2],10);for(let i=0;i<300;i++){n++;const c=m[1]+String(n).padStart(m[2].length,'0')+m[3];if(!numUsed(c))return c}}return''}
 function nfCalc(){const sv=svcList().filter(s=>(NF.svc[s.id]||0)>0).map(s=>({id:s.id,name:s.name,price:s.price,qty:NF.svc[s.id]}));const items=NF.items.filter(i=>i.name&&+i.qty>0);
   return{sv,...calcOrder({loads:NF.loads,pricePerLoad:cfg().pricePerLoad,services:sv,items})}}
 const stepper=(attr,val,label,big)=>`<div class="stepper ${big?'':'sm'}"><button type="button" ${attr} data-step="-1" aria-label="Less ${esc(label)}">−</button><input ${attr} data-val type="number" min="0" step="1" inputmode="numeric" value="${val}" aria-label="${esc(label)}"><button type="button" ${attr} data-step="1" aria-label="More ${esc(label)}">+</button></div>`;
-V.new={title:'Add laundry',mount(el){
+V.new={title:'Add laundry',mount(el){if(isOwner()&&!$('#fDate'))NF.date=NF.date||'';
   if(!NF.started)resetNF();
   el.innerHTML=`<form id="nf" class="grid nf" autocomplete="off" novalidate>
+  ${isOwner()?`<section class="card past"><div class="ch"><h2>Date received</h2><span class="pill bl">Owner</span></div><div class="two"><label class="f">Date<input type="date" id="fDate" max="${today()}"></label><label class="f">Time<input type="time" id="fTime"></label></div>
+   <div id="fPast" hidden><p class="small mut" style="margin:10px 0 6px">Entering a past job order — it counts in the reports for that day.</p><div class="svcs"><label class="tg"><input type="checkbox" id="fPDel"> Already picked up</label><label class="tg"><input type="checkbox" id="fPPaid"> Already paid in full</label><select id="fPM" style="width:auto" aria-label="Payment method" hidden>${METHODS.map(x=>`<option>${x}</option>`).join('')}</select></div></div></section>`:''}
   <section class="card"><label class="f">Laundry number<div class="row" style="flex-wrap:nowrap"><input id="fNum" class="bignum" maxlength="30" placeholder="e.g. 0088" aria-describedby="numMsg"><button type="button" class="btn sm" id="fSug"></button></div></label><p id="numMsg" class="hint"></p>
    <label class="f" style="margin-top:8px">Customer name<div class="ta"><div class="row" style="flex-wrap:nowrap;gap:6px"><input id="fName" maxlength="80" placeholder="Pick from the list or type a new name" role="combobox" aria-expanded="false" aria-controls="fDD" style="font-size:18px;min-height:52px"><button type="button" class="btn" id="fDDb" aria-label="Show customer list" style="min-height:52px">${ic('users',20)}<span class="small">List</span></button></div><div class="dd" id="fDD" hidden></div></div></label><p id="custMsg" class="hint"></p></section>
   <section class="card"><div class="svrow"><div><b style="font-size:18px">Loads</b><div class="mut small">${peso(cfg().pricePerLoad)} per load</div></div>${stepper('data-loads',NF.loads,'loads',1)}</div><div id="fSvc"></div></section>
   <section class="card"><div class="ch"><h2>Products</h2>${isOwner()?`<button type="button" class="btn sm" id="fNewP">${ic('plus',16)}New product</button>`:''}</div><div class="chips" id="fChips"></div><div id="fItems"></div></section>
-  <div class="savebar"><div><div class="mut small" id="sNo"></div><div class="due" id="sTot"></div><div class="mut small" id="sBrk"></div></div><div class="row"><button type="button" class="btn" id="bCancel">Cancel</button><button type="button" class="btn" id="bAgain">Save &amp; add another</button><button type="button" class="btn go big" id="bSave" style="justify-content:center;min-width:130px">Save</button></div><p class="err" id="saveErr" style="margin:0;flex-basis:100%"></p></div></form>`;
+  <div class="savebar"><div><div class="mut small" id="sNo"></div><div class="due" id="sTot"></div><div class="mut small" id="sBrk"></div></div><div class="row"><button type="button" class="btn" id="bCancel">Cancel</button><button type="button" class="btn" id="bAgain" title="Save and start another job order">Save + new</button><button type="button" class="btn go big" id="bSave" style="justify-content:center;min-width:130px">Save</button></div><p class="err" id="saveErr" style="margin:0;flex-basis:100%"></p></div></form>`;
   $('#fNum').value=NF.number;$('#fName').value=NF.name;
   $('#fNum').oninput=e=>{NF.number=e.target.value;NF.numTouched=true;numCheck();slip()};
+  if($('#fDate')){const pastUI=()=>{const past=!!NF.date&&NF.date<today();$('#fPast').hidden=!past;$('#fPDel').checked=NF.pastDelivered;$('#fPPaid').checked=NF.pastPaid;$('#fPM').hidden=!NF.pastPaid;$('#fPM').value=NF.pastMethod;slip()};
+    $('#fDate').value=NF.date||today();$('#fTime').value=NF.time||'';
+    $('#fDate').onchange=e=>{const v=e.target.value;NF.date=v&&v<today()?v:'';if(v>today()){e.target.value=today();toast("Can't enter a future date",'bad')}pastUI()};$('#fTime').oninput=e=>NF.time=e.target.value;
+    $('#fPDel').onchange=e=>NF.pastDelivered=e.target.checked;$('#fPPaid').onchange=e=>{NF.pastPaid=e.target.checked;pastUI()};$('#fPM').onchange=e=>NF.pastMethod=e.target.value;pastUI()}
   $('#fSug').onclick=()=>{const s=nextNumber();if(s){NF.number=s;$('#fNum').value=s;numCheck();slip()}};
   const dd=$('#fDD'),nm=$('#fName');
   const pick=(c)=>{if(c){NF.customerId=c.customerId||c._id;NF.name=c.name}else{NF.customerId=null;NF.name=''}nm.value=NF.name;closeDD();custMsg();slip()};
@@ -626,7 +633,7 @@ function items(){const el=$('#fItems');if(!el)return;
     $('[data-k=name]',r)&&($('[data-k=name]',r).oninput=e=>{it.name=e.target.value;slip()});$('[data-k=price]',r)&&($('[data-k=price]',r).oninput=e=>{it.unitPrice=+e.target.value||0;slip()});
     $('[data-rm]',r).onclick=()=>{NF.items.splice(+r.dataset.i,1);items()}});slip()}
 function slip(){const t=$('#sTot');if(!t)return;const c=nfCalc();
-  $('#sNo').textContent=(NF.number.trim()?'No. '+NF.number.trim()+' · ':'')+(NF.name.trim()||'Walk-in');t.textContent=peso(c.totalAmount);
+  $('#sNo').textContent=(NF.date?fmtDate(NF.date)+' · ':'')+(NF.number.trim()?'No. '+NF.number.trim()+' · ':'')+(NF.name.trim()||'Walk-in');t.textContent=peso(c.totalAmount);
   $('#sBrk').textContent=[`${NF.loads} load${NF.loads==1?'':'s'}`,...c.sv.map(s=>`${s.id==='dryer'?'dryer':s.name} ×${s.qty}`),...c.items.map(i=>`${i.name} ×${i.qty}`)].join(' · ')}
 async function saveOrder(again){
   const err=$('#saveErr');err.textContent='';const n=NF.number.trim();const c=nfCalc();
@@ -636,20 +643,24 @@ async function saveOrder(again){
   if(NF.items.some(i=>i.productId==='__other'&&(!String(i.name).trim()||C(i.unitPrice)<=0))){err.textContent='Give the one-time item a name and a price, or remove it.';return}
   const ex=numUsed(n);if(ex){dupDialog(n,ex);return}
   const btns=[$('#bSave'),$('#bAgain')];btns.forEach(b=>b.disabled=true);$('#bSave').textContent='Saving…';
-  try{const key=numKey(n);const now=nowISO();const typed=NF.name.trim();
+  const past=!!NF.date&&NF.date<today()&&isOwner();let recv=new Date();
+  if(past){recv=new Date(`${NF.date}T${NF.time||'12:00'}`);if(isNaN(recv)){err.textContent='Check the date and time.';return}}
+  try{const key=numKey(n);const now=recv.toISOString();const typed=NF.name.trim();
     let customerId=NF.customerId,newCust=null;
     if(!customerId&&typed){const m=S.customers.find(x=>String(x.name).trim().toLowerCase()===typed.toLowerCase());if(m)customerId=m.customerId||m._id;else{customerId=uid('cus');newCust={customerId,name:typed,contactNumber:'',address:'',customerType:'Regular',createdAt:now,createdBy:me().name}}}
     const cu=customerId?(CUS.get(customerId)||newCust):null;const name=cu?.name||typed||'Walk-in customer';
     const dry=c.sv.find(s=>s.id==='dryer');const ps=payState(c.totalAmount,0);
     const o={orderId:uid('ord'),laundryNumber:n,numberKey:key,customerId:customerId||null,customerNameSnapshot:name,customerType:cu?(cu.customerType||'Regular'):'Walk-in',contactNumber:cu?.contactNumber||'',address:cu?.address||'',loads:+NF.loads||0,pricePerLoad:cfg().pricePerLoad,standardSubtotal:c.standardSubtotal,
-      additionalDryer:!!dry,dryerCount:dry?dry.qty:0,dryerUnitPrice:dry?dry.price:0,additionalDryerPrice:c.dryerTotal,services:c.sv,otherServicesTotal:c.otherServicesTotal,additionalItems:c.items,itemsTotal:c.itemsTotal,totalAmount:c.totalAmount,totalPaid:0,...ps,open:C(ps.remainingBalance)>0,status:'Active',delivered:false,remarks:NF.remarks.trim(),receivedAt:now,receivedDate:ymd(now),createdBy:me().name,createdById:me().id,updatedAt:now};
+      additionalDryer:!!dry,dryerCount:dry?dry.qty:0,dryerUnitPrice:dry?dry.price:0,additionalDryerPrice:c.dryerTotal,services:c.sv,otherServicesTotal:c.otherServicesTotal,additionalItems:c.items,itemsTotal:c.itemsTotal,totalAmount:c.totalAmount,totalPaid:0,...ps,open:C(ps.remainingBalance)>0,status:'Active',delivered:past&&NF.pastDelivered,...(past&&NF.pastDelivered?{deliveredAt:now,deliveredDate:NF.date,deliveredBy:me().name}:{}),remarks:NF.remarks.trim(),receivedAt:now,receivedDate:past?NF.date:ymd(now),createdBy:me().name,createdById:me().id,updatedAt:nowISO(),...(past?{backdated:true,enteredAt:nowISO()}:{})};
     const r=await S.store.createUnique('orders/'+key,o);
     if(r==='dup'){const ex=await S.store.get('orders/'+key);dupDialog(n,ex);return}
     if(r==='busy'){err.textContent='Another device is saving this same number right now. Check the records, then try again.';return}
     adjustStock(o.additionalItems,-1);
     if(newCust){await S.store.set('customers/'+customerId,newCust).catch(()=>toast('Order saved, but the new customer could not be added to the list','bad'));audit('Customer created','customers/'+customerId,null,newCust)}
-    audit('Job order created','laundryOrders/'+n,null,{laundryNumber:n,customer:name,loads:o.loads,dryer:o.dryerCount,total:o.totalAmount});
-    resetNF();toast(`Saved no. ${n} · ${peso(o.totalAmount)}`,'good');
+    audit(past?'Past job order added':'Job order created','laundryOrders/'+n,null,{laundryNumber:n,customer:name,loads:o.loads,dryer:o.dryerCount,total:o.totalAmount,...(past?{receivedDate:o.receivedDate,delivered:o.delivered,paid:NF.pastPaid}:{})});
+    if(past&&NF.pastPaid)await recordPayment({...o,_id:key},C(o.totalAmount),NF.pastMethod,recv,'','Paid at drop-off (past entry)').catch(e=>toast('Order saved, but the payment could not be saved: '+fbErr(e),'bad'));
+    const keepDate=past?{date:NF.date,time:NF.time,pastDelivered:NF.pastDelivered,pastPaid:NF.pastPaid,pastMethod:NF.pastMethod}:null;
+    resetNF();if(keepDate&&again)Object.assign(NF,keepDate);toast(`Saved no. ${n}${past?' · '+fmtDate(o.receivedDate):''} · ${peso(o.totalAmount)}`,'good');
     if(again){V.new.mount($('#main'));window.scrollTo(0,0);$('#fName').focus()}else location.hash='#today';
   }catch(e){err.textContent='Could not save: '+fbErr(e)+'. Check the job orders list, then try again.'}
   finally{if($('#bSave')){btns.forEach(b=>b&&(b.disabled=false));$('#bSave').textContent='Save'}}
@@ -834,7 +845,7 @@ async function quickPay(orderId,then){
   <div style="font-size:44px;font-weight:800;color:var(--green);letter-spacing:-.02em;font-variant-numeric:tabular-nums">${peso(o.remainingBalance)}</div>
   <p class="mut small" style="margin:0">${C(o.totalPaid)?`Remaining balance. Already paid ${peso(o.totalPaid)} of ${peso(o.totalAmount)}.`:'Full amount for this job order.'}</p>
   <p class="small" style="font-weight:700;margin:16px 0 0">How did the customer pay?</p><div class="paygrid">${METHODS.map(x=>`<button type="button" class="btn" data-v="${x}">${x}</button>`).join('')}</div>
-  <label class="f" id="qpRefW" hidden>Reference number (optional)<input id="qpRef" maxlength="60"></label><p class="err" id="qpE"></p>
+  <label class="f" id="qpRefW" hidden>Reference number (optional)<input id="qpRef" maxlength="60"></label>${isOwner()?`<label class="f">Paid on <span class="pill bl" style="margin-left:6px">Owner</span><input type="date" id="qpDate" value="${today()}" min="${esc(o.receivedDate)}" max="${today()}"></label>`:''}<p class="err" id="qpE"></p>
   <button class="btn go big" id="qpOk" style="width:100%;justify-content:center;min-height:62px;font-size:19px">Confirm — ${peso(o.remainingBalance)} paid</button>
   <div class="row sp" style="margin-top:12px"><button type="button" class="lnk" id="qpPart">Customer paying only part? Enter amount</button><button class="btn" data-close>Cancel</button></div>`);
   const seg=()=>{$$('.paygrid button',m.el).forEach(b=>b.classList.toggle('on',b.dataset.v===method));$('#qpRefW',m.el).hidden=method==='Cash'};seg();
@@ -842,7 +853,8 @@ async function quickPay(orderId,then){
   $('#qpPart',m.el).onclick=()=>{m.close();openPay(orderId,then)};
   $('#qpOk',m.el).onclick=async()=>{const btn=$('#qpOk',m.el);btn.disabled=true;btn.textContent='Saving…';
     try{const fresh=await findOrder(orderId);const bal=C(fresh.remainingBalance);if(bal<=0){m.close();toast('Already paid','good');then?.();return}
-      await recordPayment(fresh,bal,method,new Date(),$('#qpRef',m.el).value.trim(),'Marked as paid');m.close();toast(`${fresh.laundryNumber} paid · ${pesoC(bal)} ${method}`,'good');then?.()}
+      const pd=$('#qpDate',m.el)?.value;if(pd&&(pd>today()||pd<fresh.receivedDate)){$('#qpE',m.el).textContent='Pick a date between the drop-off date and today.';btn.disabled=false;btn.textContent='Try again';return}
+      await recordPayment(fresh,bal,method,pd&&pd<today()?new Date(pd+'T12:00'):new Date(),$('#qpRef',m.el).value.trim(),'Marked as paid');m.close();toast(`${fresh.laundryNumber} paid · ${pesoC(bal)} ${method}`,'good');then?.()}
     catch(x){$('#qpE',m.el).textContent='Could not save: '+(x.message||x.code);btn.disabled=false;btn.textContent='Try again'}};
 }
 async function setDelivered(orderId,val){const o=await findOrder(orderId);if(!o)return;const now=nowISO();
