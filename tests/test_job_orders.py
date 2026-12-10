@@ -1,31 +1,33 @@
+"""Job Orders screen: loads tile, mark paid, mark delivered, edit, remove, side menu, products page."""
 import asyncio
 from playwright.async_api import async_playwright
-import os
-INDEX='file://'+os.path.abspath(os.path.join(os.path.dirname(__file__),'..','index.html'))
-CHROME=os.environ.get('CHROME') or None  # path to Chrome/Chromium; None = Playwright's bundled browser
-URL=INDEX+'?mode=local'
+from helpers import *
 async def main():
   async with async_playwright() as p:
-    b=await p.chromium.launch(executable_path=CHROME,args=['--no-sandbox']);pg=await b.new_page(viewport={'width':1280,'height':900})
-    errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
-    await pg.route('**/fonts.*/**',lambda r:r.abort());await pg.goto(URL);await pg.wait_for_selector('#su')
-    await pg.fill('#suName','Suds Laundry');await pg.fill('#suStaff','Ana\nBen');await pg.fill('#suPin','1234');await pg.fill('#suPin2','1234');await pg.fill('#suDet','20');await pg.click('#su button.big')
-    await pg.wait_for_selector('.staffgrid button');await pg.click('.staffgrid button');await pg.click('#lkGo');await pg.wait_for_selector('.addbig')
-    print('landed on',await pg.evaluate('location.hash'))
-    for n,name,init in [('0088','Juan Cruz',0),('0089','Maria Santos',650),('0090','Lito',100)]:
-      await pg.click('.addbig');await pg.wait_for_selector('#fNum');await pg.fill('#fNum',n);await pg.fill('#fName',name);await pg.fill('#fLoads','3');await pg.check('#fSvc input');await pg.fill('#fInit',str(init));await pg.click('#bSave');await pg.wait_for_selector('.md h2:has-text("saved")');await pg.click('.md [data-close]:has-text("Done")')
-    await pg.wait_for_selector('.jo');print('cards',await pg.locator('.jo').count())
-    # mark paid 0088 via GCash
-    await pg.click('.jo:has-text("0088") [data-qp]');await pg.click('.paygrid button[data-v=GCash]');await pg.fill('#qpRef','GC123');await pg.click('#qpOk');await pg.wait_for_timeout(500)
-    # deliver 0089 (paid) and 0090 (unpaid -> collect then deliver)
-    await pg.click('.jo:has-text("0089") [data-dl]');await pg.wait_for_timeout(400)
-    await pg.click('.jo:has-text("0090") [data-dl]');await pg.click('#dPay');await pg.click('#qpOk');await pg.wait_for_timeout(700)
-    print(await pg.evaluate("__LT.S.recent.map(o=>[o.laundryNumber,o.paymentStatus,o.remainingBalance,o.delivered])"))
-    print('pays',await pg.evaluate("__LT.S.payments.map(p=>[p.laundryNumber,p.amount,p.paymentMethod,p.referenceNumber])"))
-    print('tiles',await pg.text_content('#tTiles'))
-    await pg.screenshot(path='/tmp/jo.png',full_page=True)
-    await pg.click('.jo:has-text("0088") [data-qp]') if await pg.locator('.jo:has-text("0088") [data-qp]').count() else None
-    await pg.set_viewport_size({'width':390,'height':844});await pg.goto(URL+'#today');await pg.wait_for_timeout(400);await pg.screenshot(path='/tmp/jo_m.png')
-    await pg.click('.jo:has-text("0088") [data-dl]');await pg.wait_for_timeout(300);await pg.screenshot(path='/tmp/jo_m2.png')
-    print('ERR',errs);await b.close()
+    b,pg=await new_page(p);await setup_local(pg)
+    check('side menu starts collapsed',await pg.evaluate("document.querySelector('.app').classList.contains('navmini')"),True)
+    await pg.click('#menuBtn');check('menu button expands it',await pg.evaluate("document.querySelector('.app').classList.contains('navmini')"),False);await pg.click('#menuBtn')
+    check('Products in side menu',await pg.locator('.nav a[data-h=products]').count(),1)
+    await add_order(pg,'0088','Juan',loads=3);await add_order(pg,'0089','Lito',loads=2,dryer=1);await add_order(pg,'0090','Rosa',loads=1)
+    check('first tile counts loads',(await pg.text_content('#tTiles .tile')).startswith('Loads today6'),True)
+    await mark_paid(pg,'0088',method='GCash',ref='GC123')
+    await pg.click('.jo:has(.jo-no:text-is("0088")) [data-dl]');await pg.wait_for_timeout(250)
+    await pg.click('.jo:has(.jo-no:text-is("0089")) [data-dl]');await pg.click('#dPay');await pg.click('#qpOk');await pg.wait_for_timeout(500)
+    o={x['no']:x for x in await orders(pg)}
+    check('0088 paid by GCash and delivered',(o['0088']['status'],o['0088']['delivered']),('Paid',True))
+    check('0089 collect-then-deliver',(o['0089']['status'],o['0089']['delivered'],o['0089']['total']),('Paid',True,450))
+    # edit: add a dryer run to 0090 (owner PIN)
+    await pg.click('.jo:has(.jo-no:text-is("0090")) [data-ed]');await pg.fill('#opin','1234');await pg.click('#opf button.pri');await pg.wait_for_selector('#eSave')
+    await set_step(pg,'[data-esv="dryer"]',2);await pg.click('#eSave');await pg.wait_for_timeout(300)
+    o={x['no']:x for x in await orders(pg)};check('edit: 1 load + 2 dryer = 300',(o['0090']['total'],o['0090']['dryer']),(300,2))
+    # remove a paid order: payments cancelled too
+    await pg.click('.jo:has(.jo-no:text-is("0088")) [data-rmo]');await pg.fill('#askIn','entered twice');await pg.click('#askOk');await pg.wait_for_timeout(400)
+    o={x['no']:x for x in await orders(pg)};check('removed order marked Void',o['0088']['state'],'Void')
+    check('its payment cancelled',await pg.evaluate("__LT.S.payments.filter(p=>p.laundryNumber==='0088').every(p=>p.voided)"),True)
+    check('removed order gone from Job Orders',await pg.locator('.jo-no:text-is("0088")').count(),0)
+    await pg.goto(LOCAL+'#records');await pg.wait_for_selector('#rB tr');check('still in All Records as Removed','Removed' in await pg.text_content('#rB'),True)
+    await pg.goto(LOCAL+'#products');await pg.wait_for_selector('#pList');check('products page lists products','Laundry Detergent' in await pg.text_content('#pList'),True)
+    check('products page lists dryer add-on','Additional dryer' in await pg.text_content('#sList'),True)
+    await pg.goto(LOCAL+'#today');await pg.wait_for_timeout(200);await pg.screenshot(path='/tmp/jo.png',full_page=True)
+    check('no page errors',pg.errs,[]);await b.close()
 asyncio.run(main())

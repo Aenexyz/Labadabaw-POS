@@ -6,20 +6,20 @@ A web app for daily laundry shop operations: job orders, payments, accounts rece
 
 ## Features
 
-- **Job Orders home.** After signing in, staff land on a screen with a big green **Add Laundry** button and today's laundry as cards. Each card has one-tap **Mark paid** and **Mark delivered** buttons. Filters: Today's laundry, Waiting for pickup, Unpaid, Delivered today.
-- **Add Laundry.** Staff type the laundry number from the paper slip (numbers and letters, leading zeros kept, e.g. `0088`). The app warns about duplicates and blocks them. It also suggests the next number, which staff can change.
-  - Loads × price per load (default ₱200)
-  - Optional additional dryer (default ₱50) and other add-on services
-  - Products such as detergent and fabcon, with quantity × unit price. Staff can add a new product to the list right from the form; only the owner changes prices later.
-  - Walk-in or regular customer, optional contact number and optional address
-  - Pay in full, pay part, or pay on pickup
-- **Payments.** Each payment is a separate record: Cash, GCash, Maya, Bank Transfer or Other, with an optional reference number. Payments are never overwritten. The owner can void one with a reason, and the record is kept.
-- **Accounts receivable.** Every order with a balance, how many days it has been outstanding, and a filter for one customer. Each order is paid separately.
-- **Customers.** Customer list with an optional address, plus order history, total spending and outstanding balance.
-- **Reports and daily closing.** Daily, weekly and monthly reports. Charges count by order date; collections count by payment date. Totals by payment method. A daily closing saves a fixed snapshot of the day. Exports to CSV (opens in Excel; leading zeros kept), plus a printable report.
-- **Receipts.** A thermal-style receipt (80 mm) that downloads ready to print, or that staff can copy as text for SMS or chat.
-- **Owner controls.** On Firebase, the owner account password; on claude.ai, an owner PIN. They cover prices, products, services, staff, business info, staff PIN, editing orders, changing laundry numbers, voiding, re-closing a day, backups and the audit log.
-- **Audit log.** Every financial change is logged with the staff member, the time, and the values before and after.
+- **Job Orders home.** A big green **Add Laundry** button, then tiles for **Loads today**, Waiting for pickup, Unpaid and Delivered today. Each order is a card with **Mark paid** and **Mark delivered**, plus **Edit**, **Receipt** and **Remove** links.
+- **Add Laundry, kept short.** It asks for:
+  - the laundry number, typed from the paper slip (letters allowed, leading zeros kept, duplicates blocked, next number suggested)
+  - the customer, picked from a **dropdown of saved customers** or typed as a new name (saved automatically for next time; leave it blank for a walk-in)
+  - the number of loads and the **number of dryer runs** (× ₱50 each)
+  - products, added by tapping quick buttons
+
+  There is no payment, contact or address on this form. The total and the **Save** button stay at the bottom of the screen.
+- **Payments happen on the job order card.** **Mark paid** takes the full balance (Cash, GCash, Maya, Bank Transfer or Other, with an optional reference number). "Customer paying only part?" records a partial amount. Each payment is its own record. Payments are never overwritten or deleted, only cancelled with a reason.
+- **Edit / Remove job orders (owner).** Edit changes the name, loads, dryer runs, products and note, and links to changing the laundry number. Remove takes the order out of the job orders, receivables and totals, and cancels its payments. It stays in All Records as *Removed*, with the reason in the audit log.
+- **Products page** (side menu). Lists the additional products and add-ons (dryer, and others such as folding) with their prices. Anyone can add a product; the owner edits names and prices. New prices apply to new job orders only.
+- **Side menu** starts collapsed to icons. ☰ expands it, and the setting is remembered. Phones have a bottom bar: Orders, Add, Pay, More.
+- **Works offline** (hosted Firebase version). With no internet, staff keep adding orders, taking payments and marking deliveries. A banner shows how many changes are waiting, and everything uploads automatically when the connection is back. The app also *opens* without internet once it has been opened online on that device.
+- **Accounts receivable, customers (with an optional address), reports and daily closing, CSV export, thermal receipts, audit log**: as before.
 
 ## Where the data is stored
 
@@ -73,6 +73,13 @@ Firebase's free Spark plan includes 50,000 document reads and 20,000 writes per 
 
 Download a backup regularly from **Settings → Database → Download full backup**.
 
+### Offline
+
+- Firestore keeps a copy of the shop's data on each device. Changes made offline are saved on the device and uploaded when the internet returns, even if the app was closed in between.
+- `sw.js` (a service worker) keeps a copy of the app itself (page, icons and Firebase SDK) so it opens without internet. Change `VERSION` in `sw.js` when shipping a big update.
+- A device needs to be online for its **first** sign-in. After that it stays signed in.
+- Duplicate laundry numbers while offline: the device checks its own copy. If another device used the same number at the same time, the security rules refuse the upload when the device reconnects, and the staff see a message to re-enter that order with a new number.
+
 ### Other notes
 
 - Laundry numbers are kept as text (`0088` stays `0088`). Each number can be used once: the number is the order's document ID and is saved in a transaction, so two devices can't take the same number at the same moment.
@@ -102,13 +109,13 @@ Browser tests in `tests/` use [Playwright](https://playwright.dev/python/). Most
 ```bash
 pip install playwright
 python -m playwright install chromium        # or set CHROME=/path/to/chrome
-python tests/test_smoke.py                   # pricing, duplicates, payments, price change, renumbering, audit
-python tests/test_payments_next_day.py       # next-day payment counts in that day's collections; two orders stay separate
-python tests/test_job_orders.py              # Job Orders: mark paid (GCash), mark delivered, collect-then-deliver
-python tests/test_new_product.py             # add a new product from Add Laundry, duplicate names reuse the existing one
-python tests/test_address.py                 # optional customer address, auto-fill, receipt
-python tests/test_firebase_mode.py           # sign-in, unknown accounts blocked, owner setup, shop account limits,
-                                             # same-moment duplicate number blocked, owner unlock on the shop device
+python tests/test_smoke.py                   # mandatory tests 1-4 and 7-10: 600/650/705, 205 balance, dryer runs, duplicates, renumbering, price change
+python tests/test_payments_next_day.py       # tests 5-6: next-day payment counts in that day's collections; two orders stay separate
+python tests/test_job_orders.py              # loads tile, mark paid/delivered, edit, remove, side menu, products page
+python tests/test_new_product.py             # simple Add Laundry: customer dropdown, new product, one-time item, no payment fields
+python tests/test_address.py                 # customer address copied to the order and the receipt
+python tests/test_firebase_mode.py           # sign-in, rules (test 11 duplicate), shop limits, owner unlock, offline work + upload
+python -m http.server 8765 & python tests/test_offline_start.py   # app opens with no internet
 ```
 
 The owner can also run the pricing checks from inside the app: **Settings → Database → Run calculation checks**. They cover ₱600, ₱650 and ₱705 totals, the ₱205 balance, status changes, and laundry number handling.

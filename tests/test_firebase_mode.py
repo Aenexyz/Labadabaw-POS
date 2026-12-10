@@ -1,62 +1,51 @@
-"""Firebase mode, against a stand-in Firebase that enforces the same rules as firestore.rules.
-Owner = owner@test.ph / ownerpw, shop = username Labadabaw / testpin (test-only password)."""
+"""Firebase mode against a stand-in Firebase (tests/fake_firebase) that enforces the same rules as firestore.rules.
+Owner = owner@test.ph / ownerpw. Shop = username Labadabaw / testpin (test-only password)."""
 import asyncio,os
 from playwright.async_api import async_playwright
-HERE=os.path.dirname(os.path.abspath(__file__))
-INDEX='file://'+os.path.abspath(os.path.join(HERE,'..','index.html'))
-CHROME=os.environ.get('CHROME') or None
+from helpers import *
 async def fake(route):
-  name=route.request.url.rsplit('/',1)[-1]
-  await route.fulfill(path=os.path.join(HERE,'fake_firebase',name),content_type='text/javascript',headers={'Access-Control-Allow-Origin':'*'})
-async def login(pg,email,pw):
-  await pg.wait_for_selector('#lg');await pg.fill('#lgE',email);await pg.fill('#lgP',pw);await pg.click('#lg button.go')
-async def order(pg,num,loads,init):
-  await pg.click('.addbig');await pg.wait_for_selector('#fNum');await pg.fill('#fNum',num);await pg.fill('#fLoads',str(loads));await pg.fill('#fInit',str(init));await pg.click('#bSave')
+  await route.fulfill(path=os.path.join(HERE,'fake_firebase',route.request.url.rsplit('/',1)[-1]),content_type='text/javascript')
+async def login(pg,user,pw):
+  await pg.wait_for_selector('#lg');await pg.fill('#lgE',user);await pg.fill('#lgP',pw);await pg.click('#lg button.go')
 async def main():
   async with async_playwright() as p:
-    b=await p.chromium.launch(executable_path=CHROME,args=['--no-sandbox']);pg=await b.new_page(viewport={'width':1280,'height':900})
-    errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
-    await pg.route('**/fonts.*/**',lambda r:r.abort());await pg.route('https://www.gstatic.com/firebasejs/**',fake)
-    await pg.goto(INDEX)
-    # 1. stranger account: blocked
-    await login(pg,'stranger@test.ph','strangerpw');await pg.wait_for_selector('#dnO');print('1 stranger blocked: OK')
-    await pg.click('#dnO');await pg.wait_for_selector('#lg')
-    # 2. wrong password
-    await pg.fill('#lgE','owner@test.ph');await pg.fill('#lgP','nope');await pg.click('#lg button.go');await pg.wait_for_timeout(200);print('2 wrong password msg:',await pg.text_content('#lgX'))
-    # 3. owner sets up the shop
+    b,pg=await new_page(p);await pg.route('https://www.gstatic.com/firebasejs/**',fake);await pg.goto(INDEX)
+    await login(pg,'stranger@test.ph','strangerpw');await pg.wait_for_selector('#dnO');check('unknown account blocked',True,True);await pg.click('#dnO')
+    await login(pg,'owner@test.ph','nope');await pg.wait_for_timeout(200);check('wrong password message',await pg.text_content('#lgX'),'Wrong username or password.')
     await pg.fill('#lgP','ownerpw');await pg.click('#lg button.go');await pg.wait_for_selector('#su')
-    await pg.fill('#suName','Labadabaw');await pg.fill('#suStaff','Ana\nBen');print('  setup prefills shop account:',await pg.input_value('#suAcc'));await pg.fill('#suDet','20');await pg.click('#su button.big')
-    await pg.wait_for_selector('.staffgrid button');await pg.click('.staffgrid button:has-text("Ana")');await pg.click('#lkGo');await pg.wait_for_selector('.addbig')
-    print('3 owner badge:',await pg.text_content('#ownBadge'))
-    await order(pg,'0088',3,500);await pg.wait_for_selector('.md h2:has-text("saved")');await pg.click('.md [data-close]:has-text("Done")')
-    # sign out owner
-    await pg.click('#sfOut');await pg.wait_for_selector('#lg')
-    # 4. shop account
-    await pg.wait_for_selector('#lg');print('4 username prefilled:',await pg.input_value('#lgE'));await pg.fill('#lgP','testpin');await pg.click('#lg button.go');await pg.wait_for_selector('.staffgrid button');await pg.click('.staffgrid button:has-text("Ben")');await pg.click('#lkGo');await pg.wait_for_selector('.jo')
-    print('  shop sees order:',await pg.locator('.jo').count(),'card(s)')
-    await order(pg,'0089',2,0);await pg.wait_for_selector('.md h2:has-text("saved")');await pg.click('.md [data-close]:has-text("Done")')
-    await pg.click('.jo:has-text("0089") [data-qp]');await pg.click('.paygrid button[data-v=Maya]');await pg.click('#qpOk');await pg.wait_for_timeout(300)
-    await pg.click('.jo:has-text("0089") [data-dl]');await pg.wait_for_timeout(300)
-    await pg.click('.jo:has-text("0088") [data-dl]');await pg.click('#dNo');await pg.wait_for_timeout(300)
-    print('  orders:',await pg.evaluate("__LT.S.recent.map(o=>[o.laundryNumber,o.paymentStatus,o.remainingBalance,o.delivered])"))
-    # 5. duplicate number saved from another device at the same moment (not yet seen here) -> transaction blocks it
+    check('setup prefills shop account',await pg.input_value('#suAcc'),'labadabaw@labadabaw-pos.firebaseapp.com')
+    await pg.fill('#suName','Labadabaw');await pg.fill('#suStaff','Ana\nBen');await pg.fill('#suDet','20');await pg.click('#su button.big');await pick_staff(pg,'Ana')
+    await add_order(pg,'0088','Juan',loads=3)
+    await pg.click('#menuBtn');await pg.wait_for_selector('#sfOut',state='visible');await pg.click('#sfOut')
+    await pg.wait_for_selector('#lg');check('username prefilled',await pg.input_value('#lgE'),'Labadabaw')
+    await pg.fill('#lgP','testpin');await pg.click('#lg button.go');await pick_staff(pg,'Ben')
+    await add_order(pg,'0089','Lito',loads=2,dryer=1);await mark_paid(pg,'0089',method='Maya')
+    await pg.click('.jo:has(.jo-no:text-is("0089")) [data-dl]');await pg.wait_for_timeout(250)
+    o={x['no']:x for x in await orders(pg)};check('shop: order, payment, delivery',(o['0089']['total'],o['0089']['status'],o['0089']['delivered']),(450,'Paid',True))
+    # same-moment duplicate from another device (not yet seen here)
     await pg.evaluate("""(()=>{const D=window.__fakeD;const k='n_0090';D.orders[k]={orderId:'ord_other',laundryNumber:'0090',numberKey:k,status:'Active',customerNameSnapshot:'Other device',receivedAt:new Date().toISOString(),receivedDate:'x',totalAmount:200,remainingBalance:200,totalPaid:0,paymentStatus:'Unpaid',open:true,delivered:false,loads:1};window.__fakeSave()})()""")
-    await order(pg,'0090',1,0);await pg.wait_for_selector('.md h2:has-text("already used")');print('5 same-moment duplicate blocked: OK');await pg.click('.md [data-close]')
-    await pg.click('#bCancel')
+    await pg.click('.addbig');await pg.wait_for_selector('#fNum');await pg.fill('#fNum','0090');await pg.click('#bSave');await pg.wait_for_selector('.md h2:has-text("already used")');check('same-moment duplicate blocked',True,True);await pg.click('.md [data-close]');await pg.click('#bCancel')
     if await pg.locator('#askOk').count(): await pg.click('#askOk')
-    # 6. shop cannot change prices directly
-    r=await pg.evaluate("__LT.S.store.set('config/main',{...__LT.S.config,pricePerLoad:1}).then(()=>'WRITE ALLOWED (bad)',e=>e.code)");print('6 shop writes price directly:',r)
-    r=await pg.evaluate("__LT.S.store.update('orders/n_0089',{totalAmount:1}).then(()=>'WRITE ALLOWED (bad)',e=>e.code)");print('  shop edits order total directly:',r)
-    r=await pg.evaluate("(async()=>{const p=__LT.S.payments[0];return __LT.S.store.update('payments/'+p._id,{amount:1}).then(()=>'WRITE ALLOWED (bad)',e=>e.code)})()");print('  shop edits a payment directly:',r)
-    # 7. owner unlock on the shop device -> price change goes through owner session
-    await pg.goto(INDEX+'#owner');await pg.wait_for_selector('#unl');await pg.click('#unl');await pg.wait_for_selector('#obP')
-    await pg.fill('#obP','wrong');await pg.click('#obf button.pri');await pg.wait_for_timeout(200);print('7 wrong owner pw:',await pg.text_content('#obX'))
-    await pg.fill('#obP','ownerpw');await pg.click('#obf button.pri');await pg.wait_for_selector('#spL')
-    await pg.fill('#spL','220');await pg.click('#spS');await pg.wait_for_timeout(300)
-    print('  price now',await pg.evaluate("__LT.S.config.pricePerLoad"),'| old order still',await pg.evaluate("__LT.S.recent.find(o=>o.laundryNumber==='0088').pricePerLoad"))
-    # owner voids a payment and adds a shop account
-    await pg.fill('#acN','helper@test.ph');await pg.click('#acA');await pg.wait_for_timeout(300);print('  allowed accounts:',await pg.evaluate("__LT.S.access.staffEmails"))
-    await pg.goto(INDEX+'#audit');await pg.wait_for_timeout(500);print('  audit entries:',await pg.locator('#auB tr').count())
-    print('denials seen (expected only the 3 direct writes in step 6 + stranger reads):',await pg.evaluate("window.__denials"))
-    print('ERRORS',errs);await b.close()
+    for what,js in [('price',"__LT.S.store.set('config/main',{...__LT.S.config,pricePerLoad:1})"),('order total',"__LT.S.store.update('orders/n_0089',{totalAmount:1})"),('payment',"(async()=>{const p=__LT.S.payments[0];return __LT.S.store.update('payments/'+p._id,{amount:1})})()")]:
+      check(f'shop cannot change {what} directly',await pg.evaluate(js+".then(()=>'allowed',e=>e.code)"),'permission-denied')
+    # owner unlock on the shop device
+    await pg.goto(INDEX+'#products');await pg.wait_for_selector('#sList [data-el]');await pg.click('#sList [data-el]');await pg.wait_for_selector('#obP')
+    await pg.fill('#obP','wrong');await pg.click('#obf button.pri');await pg.wait_for_timeout(200);check('wrong owner password',await pg.text_content('#obX'),'Wrong password.')
+    await pg.fill('#obP','ownerpw');await pg.click('#obf button.pri');await pg.wait_for_selector('#spP');await pg.fill('#spP','220');await pg.click('#spf button.go');await pg.wait_for_timeout(300)
+    check('owner price change; old order keeps 200',(await pg.evaluate("__LT.S.config.pricePerLoad"),await pg.evaluate("__LT.S.recent.find(o=>o.laundryNumber==='0088').pricePerLoad")),(220,200))
+    await pg.evaluate("document.querySelector('#ownLock')?.click()")
+    # OFFLINE: keep working, then upload
+    await pg.goto(INDEX+'#today');await pg.wait_for_selector('.jo')
+    await pg.context.set_offline(True);await pg.evaluate("window.__offline=true");await pg.wait_for_timeout(200)
+    check('offline banner shown','Offline' in await pg.text_content('#banner'),True)
+    await add_order(pg,'0095','Rosa',loads=2);await mark_paid(pg,'0095')
+    o={x['no']:x for x in await orders(pg)};check('offline: order + payment saved on device',(o['0095']['status'],o['0095']['bal']),('Paid',0))
+    check('offline: changes waiting to upload',await pg.evaluate("window.__queued>0"),True)
+    check('banner counts waiting changes','waiting' in await pg.text_content('#banner'),True)
+    await pg.context.set_offline(False);await pg.evaluate("window.__offline=false");await pg.wait_for_timeout(900)
+    check('back online: all uploaded',await pg.evaluate("window.__queued"),0)
+    check('uploaded order + payment on server',await pg.evaluate("(()=>{const D=window.__fakeD;return [!!D.orders.n_0095,Object.values(D.payments).some(p=>p.laundryNumber==='0095')]})()"),[True,True])
+    check('offline banner gone','Offline' in (await pg.text_content('#banner') or ''),False)
+    check('no rule refusals except the 3 direct-write tests',await pg.evaluate("window.__denials"),['update config','update orders','update payments'])
+    check('no page errors',pg.errs,[]);await b.close()
 asyncio.run(main())

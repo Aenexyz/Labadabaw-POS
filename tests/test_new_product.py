@@ -1,28 +1,22 @@
+"""Simple Add Laundry form: customer list, new product, one-time item, no payment or contact fields."""
 import asyncio
 from playwright.async_api import async_playwright
-import os
-INDEX='file://'+os.path.abspath(os.path.join(os.path.dirname(__file__),'..','index.html'))
-CHROME=os.environ.get('CHROME') or None  # path to Chrome/Chromium; None = Playwright's bundled browser
-URL=INDEX+'?mode=local'
+from helpers import *
 async def main():
   async with async_playwright() as p:
-    b=await p.chromium.launch(executable_path=CHROME,args=['--no-sandbox']);pg=await b.new_page(viewport={'width':1280,'height':900})
-    errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
-    await pg.route('**/fonts.*/**',lambda r:r.abort());await pg.goto(URL);await pg.wait_for_selector('#su')
-    await pg.fill('#suName','S');await pg.fill('#suStaff','Ana');await pg.fill('#suPin','1234');await pg.fill('#suPin2','1234');await pg.fill('#suDet','20');await pg.click('#su button.big')
-    await pg.wait_for_selector('.staffgrid button');await pg.click('.staffgrid button');await pg.click('#lkGo');await pg.click('.addbig');await pg.wait_for_selector('#fNum')
-    await pg.fill('#fNum','0100');await pg.fill('#fLoads','2')
-    # via header button
-    await pg.click('#fNewP');await pg.fill('#npfN','Zonrox');await pg.fill('#npfP','12.50');await pg.click('#npf button.go');await pg.wait_for_timeout(300)
-    # via dropdown option
-    await pg.click('#fAdd');await pg.locator('#fItems select').last.select_option('__new');await pg.fill('#npfN','Laundry bag');await pg.fill('#npfP','15');await pg.click('#npf button.go');await pg.wait_for_timeout(300)
-    await pg.locator('#fItems [data-k=qty]').first.fill('2')
-    # duplicate name -> reuses existing
-    await pg.click('#fNewP');await pg.fill('#npfN','zonrox');await pg.fill('#npfP','99');await pg.click('#npf button.go');await pg.wait_for_timeout(300)
-    print('products',await pg.evaluate("__LT.S.products.map(p=>[p.productName,p.defaultPrice])"))
-    print('slip',await pg.text_content('#sBody'))
-    await pg.screenshot(path='/tmp/np.png')
-    await pg.click('#bSave');await pg.wait_for_selector('.md h2:has-text("saved")')
-    print('order items',await pg.evaluate("__LT.S.recent[0].additionalItems.map(i=>[i.name,i.qty,i.subtotal])"),await pg.evaluate("__LT.S.recent[0].totalAmount"))
-    print('ERR',errs);await b.close()
+    b,pg=await new_page(p);await setup_local(pg,products=())
+    await add_order(pg,'0200','Rosa Lim',loads=1)
+    await pg.click('.addbig');await pg.wait_for_selector('#fNum')
+    for sel in ['#fInit','#fTel','#fAddr','#fType','#fMethod']: check('form has no '+sel,await pg.locator(sel).count(),0)
+    await pg.click('#fDDb');await pg.wait_for_selector('#fDD:not([hidden])');check('customer list opens with saved customers','Rosa Lim' in await pg.text_content('#fDD'),True)
+    await pg.locator('#fDD button[data-c]').first.dispatch_event('mousedown');check('picked from list',(await pg.input_value('#fName'),await pg.text_content('#custMsg')),('Rosa Lim','Existing customer.'))
+    await pg.fill('#fNum','0201')
+    await pg.click('#fNewP');await pg.fill('#npfN','Zonrox');await pg.fill('#npfP','12.50');await pg.click('#npf button.go');await pg.wait_for_timeout(200)
+    await pg.click('#fChips [data-p]:has-text("Zonrox")')
+    await pg.click('#fChips [data-other]');await pg.locator('#fItems [data-k=name]').fill('Laundry bag');await pg.locator('#fItems [data-k=price]').fill('15')
+    check('total 200 + 2x12.50 + 15',await pg.text_content('#sTot'),'₱240.00');await pg.click('#bSave');await pg.wait_for_function("location.hash==='#today'")
+    it=await pg.evaluate("__LT.S.recent.find(o=>o.laundryNumber==='0201').additionalItems.map(i=>[i.name,i.qty,i.subtotal])")
+    check('items saved',it,[['Zonrox',2,25],['Laundry bag',1,15]])
+    check('same customer reused',await pg.evaluate("__LT.S.customers.length"),1)
+    check('no page errors',pg.errs,[]);await b.close()
 asyncio.run(main())

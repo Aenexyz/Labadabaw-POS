@@ -1,62 +1,37 @@
-import asyncio,sys
+"""Core money rules (mandatory tests 1-4, 7-10) in local mode."""
+import asyncio
 from playwright.async_api import async_playwright
-import os
-INDEX='file://'+os.path.abspath(os.path.join(os.path.dirname(__file__),'..','index.html'))
-CHROME=os.environ.get('CHROME') or None  # path to Chrome/Chromium; None = Playwright's bundled browser
-URL=INDEX+'?mode=local'
+from helpers import *
 async def main():
   async with async_playwright() as p:
-    b=await p.chromium.launch(executable_path=CHROME,args=['--no-sandbox'])
-    pg=await b.new_page(viewport={'width':1280,'height':900})
-    errs=[];pg.on('pageerror',lambda e:errs.append(str(e)));pg.on('console',lambda m:m.type=='error' and errs.append(m.text))
-    await pg.route('**/fonts.*/**',lambda r:r.abort())
-    await pg.goto(URL);await pg.wait_for_selector('#su',timeout=8000)
-    await pg.fill('#suName','Suds Laundry');await pg.fill('#suStaff','Owner\nAna');await pg.fill('#suPin','1234');await pg.fill('#suPin2','1234')
-    await pg.fill('#suDet','20');await pg.fill('#suFab','15');await pg.click('#su button.big')
-    await pg.wait_for_selector('.staffgrid button');await pg.click('.staffgrid button:has-text("Ana")');await pg.click('#lkGo')
-    await pg.wait_for_selector('.addbig');print('job orders home ok')
-    print('checks',await pg.evaluate("window.__LT.runChecks().filter(x=>!x[1]).map(x=>x[0])"))
-    # order 1
-    await pg.goto(URL+'#new');await pg.wait_for_selector('#fNum')
-    await pg.fill('#fNum','0088');await pg.fill('#fName','Juan Cruz');await pg.fill('#fLoads','3')
-    await pg.check('#fSvc input[data-s=dryer]')
-    for name,q in [('Laundry Detergent',2),('Fabric Conditioner',1)]:
-      await pg.click('#fAdd');sel=pg.locator('#fItems select').last
-      val=await sel.evaluate("(s,n)=>[...s.options].find(o=>o.text.startsWith(n)).value",name);await sel.select_option(val)
-      if q>1: await pg.locator('#fItems [data-k=qty]').last.fill(str(q))
-    await pg.fill('#fInit','500')
-    print('slip due',await pg.text_content('.slip .due'))
-    await pg.click('#bSave');await pg.wait_for_selector('.md h2:has-text("Job order saved")');print('saved:',await pg.text_content('.md .no'))
-    await pg.click('.md [data-close]:has-text("Done")')
-    o=await pg.evaluate("(()=>{const o=[...window.__LT.S.recent][0];return [o.laundryNumber,o.totalAmount,o.totalPaid,o.remainingBalance,o.paymentStatus]})()");print('order',o)
-    # duplicate
-    await pg.goto(URL+'#new');await pg.wait_for_selector('#fNum');await pg.fill('#fNum','0088');await pg.fill('#fLoads','1')
-    print('dup msg:',await pg.text_content('#numMsg'))
-    await pg.click('#bSave');await pg.wait_for_selector('.md h2:has-text("already used")');print('dup blocked');await pg.click('.md [data-close]')
-    print('suggest:',await pg.text_content('#fSug'))
-    await pg.click('#bCancel');
+    b,pg=await new_page(p);await setup_local(pg)
+    check('in-app calculation checks',await pg.evaluate("__LT.runChecks().filter(x=>!x[1]).map(x=>x[0])"),[])
+    # TEST 1-3 via the form
+    check('3 loads = 600',await add_order(pg,'0086',loads=3),'₱600.00')
+    check('3 loads + dryer = 650',await add_order(pg,'0087',loads=3,dryer=1),'₱650.00')
+    check('3 loads + dryer + 2 detergent + 1 fabcon = 705',await add_order(pg,'0088','Juan Cruz',loads=3,dryer=1,products=[('Laundry Detergent',2),('Fabric Conditioner',1)]),'₱705.00')
+    check('2 dryer runs = 3x200 + 2x50 = 700',await add_order(pg,'0090',loads=3,dryer=2),'₱700.00')
+    o={x['no']:x for x in await orders(pg)}
+    check('TEST 8: 0088 saved exactly',o['0088']['no'],'0088');check('saved unpaid (no payment in form)',o['0088']['status'],'Unpaid');check('dryer count saved',o['0090']['dryer'],2)
+    # TEST 4: partial payment from the card
+    await pay_part(pg,'0088',500);o={x['no']:x for x in await orders(pg)}
+    check('TEST 4: 705 - 500 = 205',o['0088']['bal'],205);check('partially paid',o['0088']['status'],'Partially Paid')
+    await mark_paid(pg,'0088');o={x['no']:x for x in await orders(pg)};check('mark paid clears balance',(o['0088']['bal'],o['0088']['status']),(0,'Paid'))
+    # TEST 9: duplicate
+    await pg.click('.addbig');await pg.wait_for_selector('#fNum');await pg.fill('#fNum','0088');check('duplicate warning shown','already used' in await pg.text_content('#numMsg'),True)
+    await pg.click('#bSave');await pg.wait_for_selector('.md h2:has-text("already used")');check('TEST 9: duplicate blocked',True,True);await pg.click('.md [data-close]')
+    check('next number suggested',await pg.text_content('#fSug'),'Next: 0091');await pg.click('#bCancel')
     if await pg.locator('#askOk').count(): await pg.click('#askOk')
-    # payment
-    await pg.goto(URL+'#receivables');await pg.wait_for_selector('#aB [data-p]');await pg.click('#aB [data-p]')
-    await pg.wait_for_selector('#qpOk');await pg.click('#qpOk');await pg.wait_for_timeout(600)
-    o=await pg.evaluate("(()=>{const o=[...window.__LT.S.recent][0];return [o.totalPaid,o.remainingBalance,o.paymentStatus,window.__LT.S.payments.length]})()");print('after pay',o)
-    # reports
-    await pg.goto(URL+'#reports');await pg.wait_for_timeout(500);print('report:',(await pg.text_content('#rpPm')))
-    # owner settings + price change
-    await pg.goto(URL+'#owner');await pg.click('#unl');await pg.fill('#opin','1234');await pg.click('#opf button.pri');await pg.wait_for_selector('#spL')
-    await pg.fill('#spL','220');await pg.click('#spS');await pg.wait_for_timeout(400)
-    print('after price change, old order std:',await pg.evaluate("window.__LT.S.recent[0].standardSubtotal"),'cfg',await pg.evaluate("window.__LT.S.config.pricePerLoad"))
-    # change number
-    oid=await pg.evaluate("window.__LT.S.recent[0].orderId")
-    await pg.goto(URL+'#records');await pg.wait_for_selector('#rB tr.click');await pg.click('#rB tr.click');await pg.wait_for_selector('#oNum');await pg.click('#oNum')
-    await pg.wait_for_selector('#cnN');await pg.fill('#cnN','A-0089');await pg.click('#cnS');await pg.wait_for_timeout(900)
-    print('renumbered',await pg.evaluate("window.__LT.S.recent.map(o=>o.laundryNumber)"))
-    await pg.keyboard.press('Escape')
-    await pg.goto(URL+'#audit');await pg.wait_for_timeout(700);print('audit rows',await pg.locator('#auB tr').count(), (await pg.text_content('#auB'))[:300])
-    await pg.goto(URL+'#dashboard');await pg.wait_for_timeout(500);await pg.screenshot(path='/tmp/dash.png',full_page=True)
-    await pg.goto(URL+'#new');await pg.wait_for_timeout(300);await pg.screenshot(path='/tmp/new.png',full_page=True)
-    await pg.set_viewport_size({'width':390,'height':844});await pg.goto(URL+'#records');await pg.wait_for_timeout(400);await pg.screenshot(path='/tmp/mobile.png',full_page=True)
-    sw=await pg.evaluate("document.documentElement.scrollWidth");print('mobile scrollWidth',sw)
-    print('ERRORS',errs)
-    await b.close()
+    # TEST 7: price change keeps old orders
+    await pg.goto(LOCAL+'#products');await pg.wait_for_selector('#sList [data-el]');await pg.click('#sList [data-el]');await pg.fill('#opin','1234');await pg.click('#opf button.pri')
+    await pg.wait_for_selector('#spP');await pg.fill('#spP','220');await pg.click('#spf button.go');await pg.wait_for_timeout(250)
+    check('TEST 7: price now 220, old order still 600',(await pg.evaluate("__LT.S.config.pricePerLoad"),await pg.evaluate("__LT.S.recent.find(o=>o.laundryNumber==='0086').standardSubtotal")),(220,600))
+    # TEST 10: renumber + audit
+    oid=await pg.evaluate("__LT.S.recent.find(o=>o.laundryNumber==='0088').orderId")
+    await pg.goto(LOCAL+'#today');await pg.wait_for_selector('.jo');await pg.click('.jo:has(.jo-no:text-is("0088")) [data-ed]');await pg.wait_for_selector('#eNum');await pg.click('#eNum')
+    await pg.wait_for_selector('#cnN');await pg.fill('#cnN','0087');await pg.click('#cnS');await pg.wait_for_timeout(200);check('renumber to a used number is refused','already used' in await pg.text_content('#cnE'),True)
+    await pg.fill('#cnN','A-0089');await pg.click('#cnS');await pg.wait_for_timeout(500);await pg.keyboard.press('Escape')
+    check('TEST 10: renumbered',await pg.evaluate(f"__LT.S.recent.find(o=>o.orderId==='{oid}').laundryNumber"),'A-0089')
+    await pg.goto(LOCAL+'#audit');await pg.wait_for_timeout(400);check('audit has old and new number','"0088"' in await pg.text_content('#auB') and 'A-0089' in await pg.text_content('#auB'),True)
+    check('no page errors',pg.errs,[]);await b.close()
 asyncio.run(main())
