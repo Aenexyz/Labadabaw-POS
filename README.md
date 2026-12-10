@@ -23,6 +23,7 @@ Owner access lasts 12 hours, or until **Owner → Leave owner access**. If staff
 - **Past job orders (owner).** When the owner opens Add Laundry, a **Date received** section appears (date and time). Picking an earlier date enters an old job order from the paper records. It counts in the reports for that day. Tick **Already picked up** (on by default) and **Already paid in full** (with the method, dated that day) so it doesn't show up in today's work. The owner's **Mark paid** screen also has a **Paid on** date. Past entries are marked in the audit log. If that day was already closed, its report notes that the figures changed after closing.
 - **CLOSE SHOP.** The person button (top right) opens today's loads, sales, collected and unpaid totals, with a big red **CLOSE SHOP** button. It saves the day's fixed snapshot (the daily closing the owner sees in Reports), then returns to "Who's working?". Closing again later the same day updates the snapshot with the newest figures. **Switch user only** changes the person without closing.
 - **Dashboard (owner).** Today and this week (Mon–Sun) at a glance: loads, sales, collected and unpaid. Also a day-by-day bar for the week, everything unpaid right now, and low-stock warnings. Pick any date to look back.
+- **Gas tank (owner dashboard).** A tank drawing whose gas level is the gauge (blue → amber at 25% → red at 10%). One tank lasts **220 loads/dryer runs** (each load and each extra dryer run counts as one; change it with **Tank size**). The card shows uses left, the percentage, the average uses per day and an estimated empty date. Tap **New tank installed** when the tank is replaced; the count starts again from that time, and the last tank's usage is remembered. Removed orders don't count.
 - **Reports (owner).** Daily, weekly or monthly:
   - laundry charges by type and payments by method
   - payments for this period's orders vs. earlier orders
@@ -145,6 +146,7 @@ pip install playwright
 python -m playwright install chromium        # or set CHROME=/path/to/chrome
 python tests/test_smoke.py                   # mandatory tests 1-4 and 7-10: 600/650/705, 205 balance, dryer runs, duplicates, renumbering, price change
 python tests/test_payments_next_day.py       # tests 5-6: next-day payment counts in that day's collections; two orders stay separate
+python tests/test_gas_tank.py                # gas tank gauge: counts loads + dryer runs since install, new tank resets
 python tests/test_past_entry.py              # owner adds a past-dated job order (picked up / paid), counted on that day
 python tests/test_close_shop.py              # CLOSE SHOP saves the day's snapshot, closes again with newer figures, goes to Who's working
 python tests/test_job_orders.py              # staff menu, owner-only pages, mark paid/delivered, edit, remove, detailed reports
