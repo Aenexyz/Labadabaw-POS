@@ -170,6 +170,9 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}
 .bars .br{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px;padding:4px 0}
 .bars .tr{height:10px;background:var(--bsoft);border-radius:6px;overflow:hidden}.bars .tr i{display:block;height:100%;background:var(--blue);border-radius:6px}
 code.j{font-size:12px;overflow-wrap:anywhere;color:var(--mut)}
+.t.pd td{vertical-align:middle}.t.pd input{width:100%;min-width:90px;padding:9px 10px;font-size:16px}.t.pd .pN{min-width:110px;font-weight:700}.t.pd .pC{min-width:160px}.t.pd .pL{max-width:110px}.t.pd .pP{max-width:140px}.t.pd tr.chg td{background:#fff8e1}.t.pd tr.bad td{background:#fdecec}
+@media(max-width:600px){.stack.pd td{text-align:start}.t.pd .pL,.t.pd .pP{max-width:none}#pdSum{display:grid;grid-template-columns:1fr 1fr;gap:8px}}
+tr.dayrow td{background:#eef3fc;font-size:14px;padding:9px 12px;border-top:2px solid var(--line)}tr.dayrow td b{font-size:15px}.stack tr.dayrow td{padding-inline-start:12px}.stack tr.dayrow td::before{display:none}
 .set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 @media(max-width:1000px){.set-grid{grid-template-columns:1fr}}
 .addbig{display:flex;align-items:center;justify-content:center;gap:14px;width:100%;min-height:96px;border-radius:18px;background:#16a34a;color:#fff;font-size:clamp(24px,3vw,30px);font-weight:800;text-decoration:none;border:0;box-shadow:0 8px 22px #16a34a40;margin-bottom:18px}
@@ -1025,7 +1028,9 @@ V.records={title:'Laundry records',owner:true,mount(el){
   const q=RS.q.trim().toLowerCase();let l=base.filter(o=>(!q||String(o.laundryNumber).toLowerCase().includes(q)||custName(o).toLowerCase().includes(q))&&(!RS.from||o.receivedDate>=RS.from)&&(!RS.to||o.receivedDate<=RS.to)&&(RS.st==='all'||stOf(o)===RS.st));
   l.sort((a,b)=>RS.sort==='new'?String(b.receivedAt).localeCompare(a.receivedAt):String(a.receivedAt).localeCompare(b.receivedAt));this.rows=l;
   const show=l.slice(0,300);$('#rCount').textContent=`${l.length} job order${l.length==1?'':'s'}${l.length>300?' · showing first 300 (narrow the filters)':''}${!covO(RS.from)&&!RS.from?(S.winFrom?' · showing the last '+FB_WINDOW_DAYS+' days; pick a From date to search older':' · most recent '+LIMIT+' loaded; pick dates to search older'):''}`;
-  $('#rB').innerHTML=show.map(o=>`<tr class="click ${o.status==='Void'?'void':''}" data-oid="${esc(o.orderId)}" tabindex="0"><td class="lno">${esc(o.laundryNumber)}</td><td>${esc(fmtDate(o.receivedDate))} <span class="mut small">${esc(fmtT(o.receivedAt))}</span></td><td>${esc(custName(o))}</td><td>${esc(o.customerType)}</td><td class="num">${o.loads}</td><td>${dryCount(o)?'×'+dryCount(o):'—'}</td><td>${(o.additionalItems||[]).map(i=>esc(i.name)+' ×'+i.qty).join(', ')||'—'}</td><td class="num">${peso(o.totalAmount)}</td><td class="num">${peso(o.totalPaid)}</td><td class="num">${peso(o.remainingBalance)}</td><td>${pill(stOf(o))}</td><td>${isDel(o)?'Yes':'—'}</td></tr>`).join('')||emptyRow(12,'No job orders match these filters.');
+  const dayT=new Map();for(const o of l){const t=dayT.get(o.receivedDate)||{n:0,loads:0,sales:0,paid:0};if(active(o)){t.n++;t.loads+=+o.loads||0;t.sales+=C(o.totalAmount);t.paid+=C(o.totalPaid)}dayT.set(o.receivedDate,t)}
+  let lastD=null;const dayRow=d=>{const t=dayT.get(d);return`<tr class="dayrow"><td colspan="12" data-l=""><b>${esc(parseYmd(d).toLocaleDateString('en-PH',{weekday:'long',month:'short',day:'numeric',year:'numeric'}))}</b> <span class="mut">· ${t.n} job order${t.n==1?'':'s'} · ${t.loads} load${t.loads==1?'':'s'} · sales ${pesoC(t.sales)} · paid ${pesoC(t.paid)}${t.sales>t.paid?` · <span style="color:var(--red)">unpaid ${pesoC(t.sales-t.paid)}</span>`:''}</span></td></tr>`};
+  $('#rB').innerHTML=show.map(o=>(o.receivedDate!==lastD?dayRow(lastD=o.receivedDate):'')+`<tr class="click ${o.status==='Void'?'void':''}" data-oid="${esc(o.orderId)}" tabindex="0"><td class="lno">${esc(o.laundryNumber)}</td><td>${esc(fmtDate(o.receivedDate))} <span class="mut small">${esc(fmtT(o.receivedAt))}</span></td><td>${esc(custName(o))}</td><td>${esc(o.customerType)}</td><td class="num">${o.loads}</td><td>${dryCount(o)?'×'+dryCount(o):'—'}</td><td>${(o.additionalItems||[]).map(i=>esc(i.name)+' ×'+i.qty).join(', ')||'—'}</td><td class="num">${peso(o.totalAmount)}</td><td class="num">${peso(o.totalPaid)}</td><td class="num">${peso(o.remainingBalance)}</td><td>${pill(stOf(o))}</td><td>${isDel(o)?'Yes':'—'}</td></tr>`).join('')||emptyRow(12,'No job orders match these filters.');
   const act=l.filter(active);$('#rFt').innerHTML=l.length?`<tr><td colspan="4">Totals (excluding voided)</td><td class="num">${act.reduce((s,o)=>s+(+o.loads||0),0)}</td><td></td><td></td><td class="num">${pesoC(act.reduce((s,o)=>s+C(o.totalAmount),0))}</td><td class="num">${pesoC(act.reduce((s,o)=>s+C(o.totalPaid),0))}</td><td class="num">${pesoC(act.reduce((s,o)=>s+C(o.remainingBalance),0))}</td><td></td><td></td></tr>`:'';bindOpen($('#rB'))}};
 function ordersCSV(l){return toCSV([['Laundry Number','Date Received','Time Received','Customer','Customer Type','Contact','Address','Loads','Price per Load','Standard Subtotal','Dryer Count','Dryer Charge','Other Services','Other Services Total','Items','Items Total','Total Amount','Amount Paid','Remaining Balance','Payment Status','Order Status','Delivered','Delivered At','Created By','Remarks'],
   ...l.map(o=>[csvNum(o.laundryNumber),o.receivedDate,fmtT(o.receivedAt),custName(o),o.customerType,o.contactNumber,o.address||'',o.loads,o.pricePerLoad,o.standardSubtotal,dryCount(o),o.additionalDryerPrice||0,(o.services||[]).filter(s=>s.id!=='dryer').map(s=>s.name).join('; '),o.otherServicesTotal||0,(o.additionalItems||[]).map(i=>`${i.name} x${i.qty} @ ${i.unitPrice}`).join('; '),o.itemsTotal,o.totalAmount,o.totalPaid,o.remainingBalance,o.paymentStatus,o.status,isDel(o)?'Yes':'No',o.deliveredAt?fmtDT(o.deliveredAt):'',o.createdBy,o.remarks])])}
@@ -1151,9 +1156,9 @@ function openReport(R){const rows=summaryRows(R);const c=cfg();const html=`<div 
 /* ----- settings (owner) ----- */
 const SIG={};
 V.owner={title:'Settings',owner:true,mount(el){for(const k in SIG)delete SIG[k];
-  el.innerHTML=`<div class="set-grid"><div class="card" id="stImp" style="grid-column:1/-1"></div><div class="card" id="stGas"></div><div class="card" id="stPrice"></div><div class="card" id="stBiz"></div><div class="card" id="stStaff"></div><div class="card" id="stSec"></div><div class="card" id="stDb" style="grid-column:1/-1"></div></div>`;this.update()},
+  el.innerHTML=`<div class="set-grid"><div class="card" id="stPast" style="grid-column:1/-1"></div><div class="card" id="stGas"></div><div class="card" id="stPrice"></div><div class="card" id="stBiz"></div><div class="card" id="stStaff"></div><div class="card" id="stSec"></div><div class="card" id="stDb" style="grid-column:1/-1"></div></div>`;this.update()},
  update(){const sec=(id,sig,fn)=>{const el=$('#'+id);if(!el)return;if(SIG[id]===sig||el.contains(document.activeElement)&&SIG[id]!==undefined)return;SIG[id]=sig;fn(el)};const c=cfg();
-  sec('stImp','import',el=>importCard(el));
+  sec('stPast','past',el=>pastCard(el));
   sec('stGas',JSON.stringify(c.gasTank||null),el=>{const g=c.gasTank;const tanks=gasTanks(g);
     el.innerHTML=`<h2>Gas tanks</h2>${tanks.length?`${tanks.map((x,i)=>`<div class="kv"><span>Tank ${i+1} installed</span><b>${esc(fmtDT(x.addedAt||g.startedAt))}</b></div>`).join('')}<div class="kv"><span>Already used (not in the app)</span><b>${Math.max(0,Math.floor(+g.usedBefore||0))}</b></div>${(g.history||[]).slice(-3).reverse().map(h=>`<div class="kv"><span class="mut">Earlier tank</span><span class="mut">${esc(String(h.used))} uses in ${esc(String(h.days))} days · until ${esc(fmtDate(ymd(h.endedAt)))}</span></div>`).join('')}<button class="btn" id="stGasE" style="margin-top:10px">Edit gas tanks</button>`:'<p class="mut small">No gas tank yet. Add one with "Add new gas tank" on the dashboard.</p>'}`;
     $('#stGasE')&&($('#stGasE').onclick=()=>gasEdit())});
@@ -1212,74 +1217,74 @@ function runChecks(){const pr=200,dry={id:'dryer',name:'Dryer',price:50};const t
   chk('laundry number kept as text',String('0088'),'0088');chk('0088 and 88 are different numbers',numKey('0088')!==numKey('88'),true);chk('A-12 and a-12 count as the same',numKey('A-12'),numKey('a-12'));
   chk('centavo rounding 3 × ₱19.99',calcOrder({loads:0,pricePerLoad:0,items:[{name:'x',qty:3,unitPrice:19.99}]}).totalAmount,59.97);return t}
 
-/* ----- import past job orders from Excel (.xlsx) or CSV (owner, Settings) ----- */
-/* small built-in .xlsx reader: an .xlsx file is a zip of XML; the browser inflates it, no library needed */
-async function unzipXlsx(buf){const dv=new DataView(buf);let e=buf.byteLength-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error('This is not an Excel .xlsx file.');
-  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const files={};const td=new TextDecoder();
-  for(let i=0;i<n;i++){const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);files[td.decode(new Uint8Array(buf,p+46,nl))]={method,csize,off};p+=46+nl+xl+cl}
-  return async name=>{const f=files[name];if(!f)return null;const lnl=dv.getUint16(f.off+26,true),lxl=dv.getUint16(f.off+28,true);const data=new Uint8Array(buf,f.off+30+lnl+lxl,f.csize);
-    if(f.method===0)return td.decode(data);if(typeof DecompressionStream==='undefined')throw new Error('This browser cannot open .xlsx files. Save the sheet as CSV and import that instead.');
-    return td.decode(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}}
-const colIdx=ref=>{let n=0;for(const ch of String(ref).match(/^[A-Z]+/)[0])n=n*26+ch.charCodeAt(0)-64;return n-1};
-async function readXlsx(buf){const read=await unzipXlsx(buf);const X=s=>new DOMParser().parseFromString(s,'application/xml');const tags=(d,t)=>[...d.getElementsByTagNameNS('*',t)];
-  const ss=[];const sst=await read('xl/sharedStrings.xml');if(sst)for(const si of tags(X(sst),'si'))ss.push(tags(si,'t').map(t=>t.textContent).join(''));
-  let path='xl/worksheets/sheet1.xml';try{const wb=X(await read('xl/workbook.xml'));const s0=tags(wb,'sheet')[0];const rid=[...s0.attributes].find(a=>a.localName==='id')?.value;const rels=X(await read('xl/_rels/workbook.xml.rels'));for(const r of tags(rels,'Relationship'))if(r.getAttribute('Id')===rid){const t=r.getAttribute('Target');path=t.startsWith('/')?t.slice(1):'xl/'+t.replace(/^\.\//,'')}}catch{}
-  const sx=await read(path);if(!sx)throw new Error('Could not find the first sheet in this file.');const rows=[];
-  for(const r of tags(X(sx),'row')){const row=[];for(const c of tags(r,'c')){const t=c.getAttribute('t');const v=tags(c,'v')[0]?.textContent;let val;
-    if(t==='s')val=ss[+v];else if(t==='inlineStr')val=tags(c,'t').map(x=>x.textContent).join('');else if(t==='str'||t==='e')val=v;else if(t==='b')val=v==='1';else val=v==null||v===''?null:+v;row[colIdx(c.getAttribute('r'))]=val}rows.push(row)}
-  return rows}
-function readCsv(text){const rows=[];let row=[],cur='',q=false;text=text.replace(/^﻿/,'');
-  for(let i=0;i<text.length;i++){const ch=text[i];if(q){if(ch==='"'){if(text[i+1]==='"'){cur+='"';i++}else q=false}else cur+=ch}
-    else if(ch==='"')q=true;else if(ch===','){row.push(cur);cur=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&text[i+1]==='\n')i++;row.push(cur);rows.push(row);row=[];cur=''}else cur+=ch}
-  if(cur!==''||row.length){row.push(cur);rows.push(row)}return rows.map(r=>r.map(v=>{v=String(v).trim();if(v.startsWith('='))v=v.slice(1).replace(/^"|"$/g,'');return v===''?null:v}))}
-/* map columns by their headings */
-const IMP_COLS={number:/^(laundry\s*)?(no\.?|num(ber)?|#|job\s*order)/i,name:/name|customer/i,loads:/load/i,dryer:/dryer/i,method:/method/i,paid:/paid|amount|payment/i,date:/date|day/i,picked:/pick|deliver|claim/i};
-function impDate(v){if(v==null||v==='')return null;if(typeof v==='number'){const d=new Date(Math.round((v-25569)*864e5));return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate())}
-  const s=String(v).trim();let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return m[1]+'-'+pad(m[2])+'-'+pad(m[3]);m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);if(m){const y=m[3].length===2?'20'+m[3]:m[3];return y+'-'+pad(m[1])+'-'+pad(m[2])}
-  const d=new Date(s);return isNaN(d)?null:ymd(d)}
-function impRows(raw){const hi=raw.findIndex(r=>r&&r.some(v=>typeof v==='string'&&IMP_COLS.number.test(v.trim())));if(hi<0)throw new Error('Could not find a heading row with a laundry number column (e.g. "number" or "Laundry No.").');
-  const head=raw[hi].map(v=>String(v??'').trim());const col={};for(const[k,re]of Object.entries(IMP_COLS)){const i=head.findIndex((h,j)=>h&&re.test(h)&&!Object.values(col).includes(j)&&!(k==='paid'&&IMP_COLS.method.test(h)));if(i>=0)col[k]=i}
-  const ppl=+cfg().pricePerLoad||200,dryP=+(svcList().find(s=>s.id==='dryer')?.price??50);const seen=new Set();
-  const out=raw.slice(hi+1).filter(r=>r&&r.some(v=>v!=null&&v!=='')).map((r,i)=>{const g=k=>col[k]==null?null:r[col[k]];
-    let num=g('number');num=num==null?'':typeof num==='number'&&Number.isInteger(num)?String(num):String(num).trim();
-    const name=String(g('name')??'').trim(),loads=Math.max(0,Math.floor(+g('loads')||0)),dryer=Math.max(0,Math.floor(+g('dryer')||0)),date=impDate(g('date'));
-    const total=P(C(ppl)*loads+C(dryP)*dryer);const paidRaw=g('paid');const paid=col.paid==null?null:Math.max(0,+String(paidRaw??0).replace(/[^\d.]/g,'')||0);
-    const mth=String(g('method')??'').trim();const method=METHODS.find(m=>m.toLowerCase()===mth.toLowerCase())||(mth?'Other':null);const pk=g('picked');
-    const row={line:hi+i+2,num,name,loads,dryer,date,total,paid,method,picked:pk==null?null:/^(y|yes|true|1|picked|delivered|claimed)/i.test(String(pk)),issues:[]};
-    if(!num)row.issues.push('no laundry number');else if(num.length>30)row.issues.push('number too long');if(!date)row.issues.push('no date');else if(date>today())row.issues.push('date is in the future');if(total<=0)row.issues.push('no loads');
-    if(num&&seen.has(numKey(num)))row.issues.push('repeated in this file');if(num)seen.add(numKey(num));
-    row.dup=!!(num&&numUsed(num));if(paid!=null&&C(paid)>C(total)&&total>0)row.warn=`paid ${peso(paid)} is more than ${peso(total)}; will record ${peso(total)}`;return row});
-  return{col,rows:out,ppl,dryP}}
-async function importRows(R,opt,onProgress){const res={added:0,dup:[],failed:[],customers:0};const byName=new Map(S.customers.map(c=>[String(c.name).trim().toLowerCase(),c]));
-  const ok=R.rows.filter(r=>!r.issues.length&&!r.dup);
-  for(const[i,r]of ok.entries()){onProgress?.(i,ok.length);
-    try{const key=numKey(r.num);const at=new Date(`${r.date}T12:00`);const iso=at.toISOString();const nowI=nowISO();
-      let cu=r.name?byName.get(r.name.toLowerCase()):null,newCust=null;if(r.name&&!cu){const id=uid('cus');newCust={customerId:id,name:r.name,contactNumber:'',address:'',customerType:'Regular',createdAt:iso,createdBy:'Owner (import)'};cu=newCust;byName.set(r.name.toLowerCase(),cu)}
-      const paid=r.paid==null?(opt.assumePaid?r.total:0):Math.min(r.paid,r.total);const ps=payState(r.total,paid);const picked=r.picked==null?opt.picked:r.picked;
-      const sv=r.dryer?[{id:'dryer',name:'Additional Dryer',price:R.dryP,qty:r.dryer}]:[];
-      const o={orderId:uid('ord'),laundryNumber:r.num,numberKey:key,customerId:cu?(cu.customerId||cu._id):null,customerNameSnapshot:r.name||'Walk-in customer',customerType:cu?'Regular':'Walk-in',contactNumber:cu?.contactNumber||'',address:cu?.address||'',loads:r.loads,pricePerLoad:R.ppl,standardSubtotal:P(C(R.ppl)*r.loads),additionalDryer:!!r.dryer,dryerCount:r.dryer,dryerUnitPrice:r.dryer?R.dryP:0,additionalDryerPrice:P(C(R.dryP)*r.dryer),services:sv,otherServicesTotal:0,additionalItems:[],itemsTotal:0,totalAmount:r.total,totalPaid:P(C(paid)),...ps,open:C(ps.remainingBalance)>0,status:'Active',delivered:picked,...(picked?{deliveredAt:iso,deliveredDate:r.date,deliveredBy:'Owner'}:{}),remarks:'Imported from '+opt.file,receivedAt:iso,receivedDate:r.date,createdBy:'Owner',createdById:'owner',updatedAt:nowI,backdated:true,enteredAt:nowI};
-      const w=await S.store.createUnique('orders/'+key,o);if(w!=='ok'){res.dup.push(r.num);continue}
-      if(newCust){await S.store.set('customers/'+newCust.customerId,newCust);res.customers++}
-      if(C(paid)>0){const pid=uid('pay');await S.store.set('payments/'+pid,{paymentId:pid,orderId:o.orderId,laundryNumber:r.num,customerId:o.customerId,customerName:o.customerNameSnapshot,amount:P(C(paid)),paymentMethod:r.method||opt.method,referenceNumber:'',paidAt:iso,paidDate:r.date,orderReceivedDate:r.date,recordedBy:'Owner',recordedById:'owner',recordedAt:nowI,remarks:'Imported from '+opt.file+(r.method?'':' (payment method not in file)'),voided:false})}
-      res.added++}catch(e){res.failed.push(r.num+': '+fbErr(e))}}
-  onProgress?.(ok.length,ok.length);
-  await audit('Past job orders imported','laundryOrders/import',null,{file:opt.file,added:res.added,skippedAlreadyUsed:res.dup.concat(R.rows.filter(r=>r.dup).map(r=>r.num)),customers:res.customers,failed:res.failed.length});return res}
-function importCard(el){let R=null,file='';
-  el.innerHTML=`<h2>Import past job orders</h2><p class="mut small">Upload an Excel (.xlsx) or CSV file with one job order per row. Columns are found by their headings: <b>number</b>, <b>customer name</b>, <b>loads</b>, <b>date</b>, and optionally <b>amount paid</b>, <b>dryer</b>, <b>payment method</b>, <b>picked up</b>. Totals use today's prices (${peso(cfg().pricePerLoad)} a load${svcList().some(s=>s.id==='dryer')?', '+peso(svcList().find(s=>s.id==='dryer').price)+' a dryer run':''}). Numbers already in the app are skipped.</p>
-   <label class="btn" style="cursor:pointer">${ic('plus',18)}Choose file<input type="file" id="imF" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none"></label> <span class="mut small" id="imN"></span>
-   <p class="err" id="imE"></p><div id="imP"></div>`;
-  const preview=()=>{const ok=R.rows.filter(r=>!r.issues.length&&!r.dup),dups=R.rows.filter(r=>r.dup),bad=R.rows.filter(r=>r.issues.length);const hasPaid=R.col.paid!=null,hasMethod=R.col.method!=null,hasPicked=R.col.picked!=null;
-    $('#imP').innerHTML=`<div class="kpis" style="margin:10px 0">${kpi('Ready to import',ok.length,ok.reduce((s,r)=>s+r.loads,0)+' loads','g')}${kpi('Sales',pesoC(ok.reduce((s,r)=>s+C(r.total),0)))}${kpi('Already in the app',dups.length,'will be skipped')}${kpi('Need fixing',bad.length,'will be skipped',bad.length?'r':'')}</div>
-     <div class="row" style="margin-bottom:10px">${hasPaid?'':`<label class="tg"><input type="checkbox" id="imAP" checked> No amount column — mark all as paid in full</label>`}${hasMethod?'':`<label class="f inline">Payment method for these rows<select id="imM" style="width:auto">${METHODS.map(m=>`<option>${m}</option>`).join('')}</select></label>`}${hasPicked?'':`<label class="tg"><input type="checkbox" id="imPU" checked> Already picked up</label>`}</div>
-     <div class="scroll" style="max-height:360px;overflow:auto"><table class="t"><thead><tr><th>Row</th><th>No.</th><th>Date</th><th>Customer</th><th class="num">Loads</th><th class="num">Dryer</th><th class="num">Total</th><th class="num">Paid</th><th>Status</th></tr></thead><tbody>${R.rows.slice(0,500).map(r=>`<tr class="${r.issues.length||r.dup?'void':''}"><td class="mut">${r.line}</td><td class="lno">${esc(r.num)}</td><td>${esc(r.date?fmtDate(r.date):'—')}</td><td>${esc(r.name||'Walk-in')}</td><td class="num">${r.loads}</td><td class="num">${r.dryer||''}</td><td class="num">${peso(r.total)}</td><td class="num">${r.paid==null?'—':peso(r.paid)}</td><td>${r.issues.length?`<span class="st-bad small">${esc(r.issues.join(', '))}</span>`:r.dup?'<span class="mut small">already in the app</span>':r.warn?`<span class="st-warn small">${esc(r.warn)}</span>`:'<span class="st-ok small">OK</span>'}</td></tr>`).join('')}</tbody></table></div>
-     <div class="row" style="margin-top:12px"><button class="btn go" id="imGo" ${ok.length?'':'disabled'}>Import ${ok.length} job order${ok.length==1?'':'s'}</button><span class="mut small" id="imS"></span></div>`;
-    $('#imGo').onclick=async()=>{const b=$('#imGo');b.disabled=true;const opt={file,assumePaid:$('#imAP')?$('#imAP').checked:true,method:$('#imM')?.value||'Cash',picked:$('#imPU')?$('#imPU').checked:true};
-      const r=await importRows(R,opt,(i,n)=>{$('#imS').textContent=`Saving ${Math.min(i+1,n)} of ${n}…`});
-      $('#imS').textContent='';$('#imP').innerHTML=`<p class="hint ok" style="font-size:16px">Imported ${r.added} job order${r.added==1?'':'s'}${r.customers?` and ${r.customers} new customer${r.customers==1?'':'s'}`:''}.</p>${r.dup.length?`<p class="hint warn">Skipped (number already used): ${esc(r.dup.join(', '))}</p>`:''}${r.failed.length?`<p class="hint bad">Not saved: ${esc(r.failed.join('; '))}</p>`:''}`;$('#imN').textContent='';$('#imF').value='';toast(`Imported ${r.added} job orders`,'good')}};
-  $('#imF').onchange=async e=>{const f=e.target.files[0];$('#imE').textContent='';$('#imP').innerHTML='';if(!f)return;file=f.name;$('#imN').textContent=f.name;
-    try{const raw=/\.csv$/i.test(f.name)||f.type==='text/csv'?readCsv(await f.text()):await readXlsx(await f.arrayBuffer());R=impRows(raw);if(!R.rows.length)throw new Error('No rows found under the heading row.');
-      const miss=['name','loads','date'].filter(k=>R.col[k]==null);if(miss.includes('date')||miss.includes('loads'))throw new Error('Missing a '+miss.filter(m=>m!=='name').join(' and ')+' column.');preview()}
-    catch(x){$('#imE').textContent=x.message||String(x)}}}
+/* ----- add / edit previous job orders, one day at a time (owner, Settings) ----- */
+const PD={date:'',method:'Cash',picked:true,rows:[]};
+async function pastDayOrders(d){try{return await S.store.query('orders',{where:[['receivedDate','==',d]],limit:500})}catch{return orders().filter(o=>o.receivedDate===d)}}
+function pastCard(el){if(!PD.date)PD.date=addDays(today(),-1);
+  el.innerHTML=`<h2>Add / edit previous job orders</h2><p class="mut small">Pick a day, then type one job order per row. New rows are charged ${peso(cfg().pricePerLoad)} a load; saved orders keep their own price. If the amount paid is less than the total, the rest shows as unpaid.</p>
+  <div class="filters"><label class="f">Day<input type="date" id="pdD" max="${today()}"></label><label class="f">Payment method for new payments<select id="pdM">${METHODS.map(m=>`<option>${m}</option>`).join('')}</select></label><label class="tg" style="align-self:end;padding-bottom:10px"><input type="checkbox" id="pdPU"> New orders already picked up</label></div>
+  <div id="pdSum" class="kpis" style="margin:4px 0 10px"></div>
+  <div class="scroll"><table class="t stack pd"><thead><tr><th>Laundry number</th><th>Customer name</th><th class="num">Loads</th><th class="num">Amount paid</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody id="pdB"><tr><td colspan="7"><div class="empty">Loading…</div></td></tr></tbody></table></div>
+  <datalist id="pdCust"></datalist>
+  <div class="row" style="margin-top:10px"><button class="btn" id="pdAdd">${ic('plus',18)}Add row</button><button class="btn go" id="pdSave">Save changes</button><span class="mut small" id="pdS"></span></div><p class="err" id="pdE"></p>`;
+  $('#pdD').value=PD.date;$('#pdM').value=PD.method;$('#pdPU').checked=PD.picked;
+  $('#pdD').onchange=e=>{const v=e.target.value;if(!v)return;if(v>today()){e.target.value=PD.date;toast('Pick today or an earlier day','bad');return}if(pastDirty()&&!confirm('You have unsaved rows for '+fmtDate(PD.date)+'. Switch day and drop them?')){e.target.value=PD.date;return}PD.date=v;pastLoad()};
+  $('#pdM').onchange=e=>PD.method=e.target.value;$('#pdPU').onchange=e=>PD.picked=e.target.checked;
+  $('#pdAdd').onclick=()=>{pastAddRow();$$('#pdB tr[data-new] .pN').at(-1)?.focus()};
+  $('#pdSave').onclick=()=>pastSave();pastLoad()}
+const pdTot=(o,loads)=>o?calcOrder({loads,pricePerLoad:o.pricePerLoad,services:o.services,items:o.additionalItems}).totalAmount:P(C(cfg().pricePerLoad)*Math.max(0,Math.floor(+loads||0)));
+function pastRowHtml(o){const v=o&&o.status==='Void';const val=o?{n:o.laundryNumber,c:o.customerNameSnapshot==='Walk-in customer'?'':o.customerNameSnapshot||'',l:o.loads,p:o.totalPaid}:{n:'',c:'',l:'',p:''};
+  const extra=o&&(dryCount(o)||(o.additionalItems||[]).length||(o.services||[]).some(s=>s.id!=='dryer'))?`<div class="mut small">${[dryCount(o)?'dryer ×'+dryCount(o):'',...(o.additionalItems||[]).map(i=>i.name+' ×'+i.qty)].filter(Boolean).map(esc).join(', ')}</div>`:'';
+  if(v)return`<tr class="void"><td class="lno">${esc(o.laundryNumber)}</td><td>${esc(custName(o))}</td><td class="num">${o.loads}</td><td class="num">—</td><td class="num">${peso(o.totalAmount)}</td><td>${pill('Removed')}</td><td></td></tr>`;
+  return`<tr ${o?`data-oid="${esc(o.orderId)}"`:'data-new'}><td><input class="pN" maxlength="30" placeholder="Laundry number" value="${esc(val.n)}" aria-label="Laundry number"></td><td><input class="pC" maxlength="80" placeholder="Customer name" list="pdCust" value="${esc(val.c)}" aria-label="Customer name"></td><td class="num"><input class="pL" type="number" min="1" step="1" inputmode="numeric" placeholder="Loads" value="${esc(val.l)}" aria-label="Loads"></td><td class="num"><input class="pP" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Amount paid" value="${esc(val.p)}" aria-label="Amount paid"></td><td class="num pT">${o?peso(o.totalAmount):'—'}${extra}</td><td class="pSt">${o?pill(stOf(o)):'<span class="mut small">New</span>'}</td><td>${o?`<button class="btn sm danger" data-prm="${esc(o.orderId)}">Remove</button>`:`<button class="btn sm" data-pclr aria-label="Clear row">✕</button>`}</td></tr>`}
+function pastBindRow(tr){const o=PD.rows.find(x=>x.orderId===tr.dataset.oid);const upd=()=>{const l=$('.pL',tr).value;const t=l===''?null:pdTot(o,l);const x=$('.pT',tr);x.firstChild.nodeValue=t==null?'—':peso(t);tr.classList.toggle('chg',!!o&&pastChanged(tr,o))};
+  if(!$('.pT',tr).firstChild)$('.pT',tr).textContent='—';$$('input',tr).forEach(i=>i.oninput=upd);
+  $('[data-pclr]',tr)&&($('[data-pclr]',tr).onclick=()=>{$$('input',tr).forEach(i=>i.value='');upd()});
+  $('[data-prm]',tr)&&($('[data-prm]',tr).onclick=async()=>{await removeOrder(o.orderId);setTimeout(pastLoad,400)})}
+function pastAddRow(){const b=$('#pdB');if(!b)return;b.querySelector('.empty')?.closest('tr').remove();b.insertAdjacentHTML('beforeend',pastRowHtml(null));pastBindRow(b.lastElementChild)}
+const pdVals=tr=>({n:$('.pN',tr).value.trim(),c:$('.pC',tr).value.trim().replace(/\s+/g,' '),l:$('.pL',tr).value.trim(),p:$('.pP',tr).value.trim()});
+function pastChanged(tr,o){const v=pdVals(tr);return v.n!==o.laundryNumber||v.c!==(o.customerNameSnapshot==='Walk-in customer'?'':o.customerNameSnapshot||'')||+v.l!==+o.loads||C(v.p||0)!==C(o.totalPaid)}
+function pastDirty(){return $$('#pdB tr[data-new]').some(tr=>Object.values(pdVals(tr)).some(Boolean))||$$('#pdB tr[data-oid]').some(tr=>{const o=PD.rows.find(x=>x.orderId===tr.dataset.oid);return o&&pastChanged(tr,o)})}
+async function pastLoad(){const d=PD.date;const l=(await pastDayOrders(d)).sort((a,b)=>String(a.laundryNumber).localeCompare(String(b.laundryNumber),undefined,{numeric:true}));if(d!==PD.date||!$('#pdB'))return;PD.rows=l;
+  $('#pdCust').innerHTML=S.customers.map(c=>`<option value="${esc(c.name)}">`).join('');$('#pdE').textContent='';
+  const act=l.filter(active);$('#pdSum').innerHTML=kpi(fmtDate(d),act.length+' job order'+(act.length==1?'':'s'))+kpi('Loads',act.reduce((s,o)=>s+(+o.loads||0),0))+kpi('Sales',pesoC(act.reduce((s,o)=>s+C(o.totalAmount),0)))+kpi('Paid',pesoC(act.reduce((s,o)=>s+C(o.totalPaid),0)),'',act.some(o=>C(o.remainingBalance)>0)?'r':'g');
+  $('#pdB').innerHTML=l.map(pastRowHtml).join('');$$('#pdB tr[data-oid]').forEach(pastBindRow);for(let i=0;i<(l.length?2:5);i++)pastAddRow()}
+async function pastCustomer(name,at){if(!name)return{id:null,name:'Walk-in customer',type:'Walk-in'};const m=S.customers.find(x=>String(x.name).trim().toLowerCase()===name.toLowerCase());if(m)return{id:m.customerId||m._id,name:m.name,type:m.customerType||'Regular',cu:m};
+  const id=uid('cus');const c={customerId:id,name,contactNumber:'',address:'',customerType:'Regular',createdAt:at,createdBy:me().name};await S.store.set('customers/'+id,c);S.customers.push({...c,_id:id});audit('Customer created','customers/'+id,null,c);return{id,name,type:'Regular',cu:c}}
+async function pastPay(o,amount,iso,date,remarks){const pid=uid('pay');await S.store.set('payments/'+pid,{paymentId:pid,orderId:o.orderId,laundryNumber:o.laundryNumber,customerId:o.customerId||null,customerName:custName(o),amount:P(amount),paymentMethod:PD.method,referenceNumber:'',paidAt:iso,paidDate:date,orderReceivedDate:o.receivedDate,recordedBy:me().name,recordedById:me().id,recordedAt:nowISO(),remarks,voided:false})}
+async function pastSave(){const E=$('#pdE'),S_=$('#pdS'),btn=$('#pdSave');E.textContent='';const d=PD.date;const errs=[],todo=[];const keys=new Map();
+  for(const o of PD.rows)if(o.status==='Void')keys.set(o.numberKey,'removed order '+o.laundryNumber);
+  for(const tr of $$('#pdB tr[data-oid],#pdB tr[data-new]')){tr.classList.remove('bad');const o=PD.rows.find(x=>x.orderId===tr.dataset.oid);const v=pdVals(tr);
+    if(!o&&!Object.values(v).some(Boolean))continue;if(o&&!pastChanged(tr,o)){keys.set(numKey(o.laundryNumber),'no. '+o.laundryNumber);continue}
+    const bad=m=>{errs.push(m);tr.classList.add('bad')};const loads=Math.floor(+v.l);const paid=v.p===''?0:+v.p;
+    if(!v.n){bad('A row has no laundry number.');continue}if(!(loads>=1)||String(loads)!==String(+v.l)){bad(`No. ${v.n}: loads must be a whole number, 1 or more.`);continue}
+    if(!(paid>=0)){bad(`No. ${v.n}: check the amount paid.`);continue}const tot=pdTot(o,loads);if(C(paid)>C(tot)){bad(`No. ${v.n}: amount paid ${peso(paid)} is more than the total ${peso(tot)}.`);continue}
+    const k=numKey(v.n);if(keys.has(k)){bad(`No. ${v.n} is typed twice on this day (also ${keys.get(k)}).`);continue}keys.set(k,'another row');
+    const other=numUsed(v.n,o?.orderId);if(other&&other.receivedDate!==d){bad(`No. ${v.n} is already used on ${fmtDate(other.receivedDate)} (${custName(other)}).`);continue}
+    todo.push({tr,o,v,loads,paid,tot})}
+  if(errs.length){E.innerHTML=errs.map(esc).join('<br>');return}
+  if(!todo.length){toast('Nothing to save');return}
+  btn.disabled=true;let ok=0;const fails=[];const iso=new Date(`${d}T12:00`).toISOString();
+  for(const[i,t]of todo.entries()){S_.textContent=`Saving ${i+1} of ${todo.length}…`;try{t.o?await pastUpdate(t,d,iso):await pastCreate(t,d,iso);ok++}catch(x){fails.push(`No. ${t.v.n}: ${x.message||fbErr(x)}`);t.tr.classList.add('bad')}}
+  S_.textContent='';btn.disabled=false;if(fails.length)E.innerHTML=fails.map(esc).join('<br>');
+  if(ok)toast(`Saved ${ok} job order${ok==1?'':'s'} for ${fmtDate(d)}`,'good');if(!fails.length)setTimeout(pastLoad,300)}
+async function pastCreate(t,d,iso){const{v,loads,paid,tot}=t;const key=numKey(v.n);const cu=await pastCustomer(v.c,iso);const nowI=nowISO();const ps=payState(tot,paid);const picked=PD.picked;
+  const o={orderId:uid('ord'),laundryNumber:v.n,numberKey:key,customerId:cu.id,customerNameSnapshot:cu.name,customerType:cu.type,contactNumber:cu.cu?.contactNumber||'',address:cu.cu?.address||'',loads,pricePerLoad:cfg().pricePerLoad,standardSubtotal:tot,additionalDryer:false,dryerCount:0,dryerUnitPrice:0,additionalDryerPrice:0,services:[],otherServicesTotal:0,additionalItems:[],itemsTotal:0,totalAmount:tot,totalPaid:P(C(paid)),...ps,open:C(ps.remainingBalance)>0,status:'Active',delivered:picked,...(picked?{deliveredAt:iso,deliveredDate:d,deliveredBy:me().name}:{}),remarks:'',receivedAt:iso,receivedDate:d,createdBy:me().name,createdById:me().id,updatedAt:nowI,backdated:true,enteredAt:nowI};
+  const r=await S.store.createUnique('orders/'+key,o);if(r==='dup')throw new Error('this number is already used');if(r==='busy')throw new Error('another device is saving this number; try again');
+  if(C(paid)>0)await pastPay(o,C(paid),iso,d,'Entered in previous job orders');
+  audit('Past job order added','laundryOrders/'+v.n,null,{laundryNumber:v.n,customer:o.customerNameSnapshot,loads,total:tot,paid:o.totalPaid,receivedDate:d,delivered:picked})}
+async function pastUpdate(t,d,iso){const{o,v,loads,paid,tot}=t;const upd={updatedAt:nowISO(),updatedBy:me().name};const old={},neu={};
+  const nm=v.c||'';if(nm!==(o.customerNameSnapshot==='Walk-in customer'?'':o.customerNameSnapshot||'')){const cu=await pastCustomer(nm,iso);Object.assign(upd,{customerId:cu.id,customerNameSnapshot:cu.name,customerType:cu.type});old.customer=custName(o);neu.customer=cu.name}
+  if(loads!==+o.loads){const c=calcOrder({loads,pricePerLoad:o.pricePerLoad,services:o.services,items:o.additionalItems});Object.assign(upd,{loads,standardSubtotal:c.standardSubtotal,totalAmount:c.totalAmount});old.loads=o.loads;neu.loads=loads;old.total=o.totalAmount;neu.total=c.totalAmount}
+  const cur=C(o.totalPaid),want=C(paid);if(want!==cur){const pays=(await paysFor(o.orderId)).filter(p=>!p.voided);const pIso=pays.length?pays.reduce((a,p)=>p.paidAt<a?p.paidAt:a,pays[0].paidAt):iso;const pDate=pays.length?ymd(new Date(pIso)):d;
+    if(want>cur)await pastPay({...o,...upd},want-cur,iso,d,'Added in previous job orders');
+    else{for(const p of pays)await S.store.update('payments/'+p._id,{voided:true,voidReason:'Corrected in previous job orders',voidedBy:me().name,voidedAt:nowISO()});if(want>0)await pastPay({...o,...upd},want,pIso,pDate,'Corrected in previous job orders')}
+    old.paid=o.totalPaid;neu.paid=P(want)}
+  const ps=payState(tot,P(want));Object.assign(upd,{totalPaid:P(want),...ps,open:C(ps.remainingBalance)>0});await S.store.update('orders/'+o._id,upd);
+  if(numKey(v.n)!==o.numberKey){const fresh=await S.store.get('orders/'+o._id);const key=numKey(v.n);const r=await S.store.createUnique('orders/'+key,{...(fresh||{...o,...upd}),laundryNumber:v.n,numberKey:key,previousNumbers:[...(o.previousNumbers||[]),o.laundryNumber],updatedAt:nowISO()});
+    if(r!=='ok')throw new Error(r==='dup'?`other changes saved, but number ${v.n} is already used`:'other changes saved; number change busy, try again');await S.store.del('orders/'+o._id);old.laundryNumber=o.laundryNumber;neu.laundryNumber=v.n}
+  else if(v.n!==o.laundryNumber){await S.store.update('orders/'+o._id,{laundryNumber:v.n});old.laundryNumber=o.laundryNumber;neu.laundryNumber=v.n}
+  audit('Past job order edited','laundryOrders/'+v.n,old,neu)}
 
 /* ----- audit (owner) ----- */
 const AU={from:addDays(today(),-6),to:today(),q:''};
