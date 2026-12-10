@@ -1,5 +1,5 @@
 // Test double: email/password accounts used by tests/test_firebase_mode.py
-const USERS={'owner@test.ph':'ownerpw','labadabaw@labadabaw-pos.firebaseapp.com':'testpin#labadabaw','stranger@test.ph':'strangerpw'};
+const USERS={'owner@test.ph':'ownerpw','labadabaw@labadabaw-pos.firebaseapp.com':'testpin#labadabaw','stranger@test.ph':'strangerpw','owner@labadabaw-pos.firebaseapp.com':'testpin2#labadabaw'};
 const auths={};
 export const inMemoryPersistence={type:'NONE'};
 export function getAuth(app){return auths[app.name]??=({app,currentUser:null,ls:[]})}

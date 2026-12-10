@@ -1,7 +1,7 @@
 // Test double for Firestore that enforces the same access rules as firestore.rules
 // (owner list here = ['owner@test.ph']).
 import {getAuth} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-const OWNERS=['owner@test.ph'];
+const OWNERS=['owner@test.ph','owner@labadabaw-pos.firebaseapp.com'];
 const K='fakefs';let D;try{D=JSON.parse(localStorage.getItem(K))||{}}catch{D={}}
 window.__fakeD=D;window.__fakeSave=()=>{localStorage.setItem(K,JSON.stringify(D))};
 const L=new Set();const save=()=>{localStorage.setItem(K,JSON.stringify(D));for(const f of L)setTimeout(f)};

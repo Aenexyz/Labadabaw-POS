@@ -10,7 +10,9 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function ownerEmails() { return ['owner@example.com']; }
+    // The second entry is the owner PIN account the app uses when the owner unlocks
+    // with the PIN (see README). Keep it.
+    function ownerEmails() { return ['owner@example.com', 'owner@labadabaw-pos.firebaseapp.com']; }
 
     function signedIn() { return request.auth != null && request.auth.token.email != null; }
     function email() { return request.auth.token.email.lower(); }

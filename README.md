@@ -8,7 +8,7 @@ A web app for daily laundry shop operations: job orders, payments, accounts rece
 
 ### Who sees what
 
-After signing in, each person picks their name on the **"Who's working?"** screen. The **Owner** button there asks for the owner password (on claude.ai or in local mode, the owner PIN).
+After signing in, each person picks their name on the **"Who's working?"** screen. The **Owner** button there asks for the **owner PIN**.
 
 | | Staff | Owner |
 |---|---|---|
@@ -18,7 +18,7 @@ After signing in, each person picks their name on the **"Who's working?"** scree
 | Products | View prices and stock | Add and edit products and prices, set stock, **+ Stock** when deliveries arrive |
 | Dashboard and Reports | — | Yes |
 
-Owner access lasts 12 hours, or until **Owner → Leave owner access**. If staff tap an owner-only action (e.g. Edit on a job order), the app asks for the owner password for that one action.
+Owner access lasts 12 hours, or until **Owner → Leave owner access**. If staff tap an owner-only action (e.g. Edit on a job order), the app asks for the owner PIN for that one action.
 
 - **Past job orders (owner).** When the owner opens Add Laundry, a **Date received** section appears (date and time). Picking an earlier date enters an old job order from the paper records. It counts in the reports for that day. Tick **Already picked up** (on by default) and **Already paid in full** (with the method, dated that day) so it doesn't show up in today's work. The owner's **Mark paid** screen also has a **Paid on** date. Past entries are marked in the audit log. If that day was already closed, its report notes that the figures changed after closing.
 - **CLOSE SHOP.** The person button (top right) opens today's loads, sales, collected and unpaid totals, with a big red **CLOSE SHOP** button. It saves the day's fixed snapshot (the daily closing the owner sees in Reports), then returns to "Who's working?". Closing again later the same day updates the snapshot with the newest figures. **Switch user only** changes the person without closing.
@@ -74,8 +74,13 @@ The Firebase config is already in `index.html` (`FIREBASE_CONFIG`). These values
      - Password: the shop's short password followed by `#labadabaw`
 
      (Firebase needs an email and at least 6 characters, so the app turns the username into that email and adds `#labadabaw` to the password. These are set by `SHOP_USER`, `SHOP_DOMAIN` and `PASS_SUFFIX` in `index.html`. Keep the actual password out of this repository.)
+   - the **owner PIN** account, used when the owner taps **Owner** and types the owner PIN:
+     - Email: `owner@labadabaw-pos.firebaseapp.com`
+     - Password: the owner PIN followed by `#labadabaw`
+
+     To change the owner PIN later, change this account's password in Firebase Authentication (new PIN + `#labadabaw`).
 3. **Create the database.** In **Build → Firestore Database → Create database**, choose a location near you (e.g. `asia-southeast1`, Singapore) and start in **production mode**.
-4. **Publish the security rules.** Open `firestore.rules` and replace `owner@example.com` with the owner's email (lowercase). Paste the whole file into **Firestore Database → Rules** and click **Publish**.
+4. **Publish the security rules.** Open `firestore.rules` and replace `owner@example.com` with the owner's email (lowercase). Keep the second entry, `owner@labadabaw-pos.firebaseapp.com` (the owner PIN account). Paste the whole file into **Firestore Database → Rules** and click **Publish**.
 5. **Host the app.** Either option works.
    - **GitHub Pages:** in this repo open **Settings → Pages**, set Source to **Deploy from a branch**, branch **main**, folder **/ (root)**, and save. The app will be at `https://aenexyz.github.io/Labadabaw-POS/`. (A free GitHub account can only publish Pages from a public repository.)
    - **Firebase Hosting:** `npm i -g firebase-tools`, then `firebase login`, then `firebase deploy --only hosting,firestore:rules --project labadabaw-pos` from this folder. You get `https://labadabaw-pos.web.app`.
@@ -89,7 +94,7 @@ The Firebase config is already in `index.html` (`FIREBASE_CONFIG`). These values
 - **Owner account:** everything else. That includes adding products, setting stock, changing prices and product prices, editing or voiding orders, changing laundry numbers, voiding payments, managing staff and allowed accounts, and reading the audit log.
 - Payments can never be deleted. The owner can only mark one **voided**, with a reason.
 - Audit log entries are write-once.
-- On the shop device, **owner settings ask for the owner account password**. Owner mode signs itself out after 10 minutes.
+- **Owner access asks only for the owner PIN.** It signs in to the owner PIN account behind the scenes, so the security rules still apply. "Use owner email instead" signs in with the owner's own email and password. One-off owner actions unlock for 10 minutes; the Owner button unlocks for 12 hours.
 - Any account not on the allowed list sees "This account can't open the shop yet".
 
 To add another shop login later (e.g. username `Branch2`), create it in Firebase **Authentication** as `branch2@labadabaw-pos.firebaseapp.com`, with its short password + `#labadabaw`. Then add `Branch2` in the app under **Settings → Sign-in accounts** (owner only). Removing it there locks that login out.

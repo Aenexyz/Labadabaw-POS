@@ -35,12 +35,16 @@ async def main():
     check('rules stop staff raising stock',await pg.evaluate("(async()=>{const id=__LT.S.products[0]._id;return __LT.S.store.incr('products/'+id,'stock',5).then(()=>'allowed',e=>e.code)})()"),'permission-denied')
     # owner access from the "Who's working?" screen (owner password)
     await switch_user(pg);await pg.click('.owner-btn');await pg.click('#lkGo');await pg.wait_for_selector('#obP')
-    await pg.fill('#obP','wrong');await pg.click('#obf button.pri');await pg.wait_for_timeout(200);check('wrong owner password',await pg.text_content('#obX'),'Wrong password.')
-    await pg.fill('#obP','ownerpw');await pg.click('#obf button.pri');await pg.wait_for_selector('#kDay')
+    check('owner unlock asks only for a PIN',(await pg.is_visible('#obE'),await pg.text_content('#obL')),(False,'PIN'))
+    await pg.fill('#obP','0000');await pg.click('#obf button.pri');await pg.wait_for_timeout(200);check('wrong PIN',await pg.text_content('#obX'),'Wrong PIN.')
+    await pg.fill('#obP','testpin2');await pg.click('#obf button.pri');await pg.wait_for_selector('#kDay')
     check('owner menu groups',await pg.evaluate("[...document.querySelectorAll('.nav a')].map(a=>a.dataset.h)"),['dashboard','reports','today','receivables','payments','records','products','customers','owner','audit'])
     await pg.goto(INDEX+'#products');await pg.wait_for_selector('#sList [data-el]');await pg.click('#sList [data-el]');await pg.wait_for_selector('#spP');await pg.fill('#spP','220');await pg.click('#spf button.go');await pg.wait_for_timeout(300)
     check('owner price change; old order keeps 200',(await pg.evaluate("__LT.S.config.pricePerLoad"),await pg.evaluate("__LT.S.recent.find(o=>o.laundryNumber==='0088').pricePerLoad")),(220,200))
     await staff_login(pg,'Ben')
+    # fallback: unlock with the real owner email + password
+    await pg.click('.jo [data-ed]');await pg.wait_for_selector('#obSw');await pg.click('#obSw');await pg.fill('#obE','owner@test.ph');await pg.fill('#obP','ownerpw');await pg.click('#obf button.pri');await pg.wait_for_selector('#eSave');check('owner email still works as a fallback',True,True);await pg.keyboard.press('Escape')
+    await pg.evaluate("document.querySelector('#ownLock')?.click()")
     # OFFLINE: keep working, then upload
     await pg.goto(INDEX+'#today');await pg.wait_for_selector('.jo')
     await pg.context.set_offline(True);await pg.evaluate("window.__offline=true");await pg.wait_for_timeout(200)
