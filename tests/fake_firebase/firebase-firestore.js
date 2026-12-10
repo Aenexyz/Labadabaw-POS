@@ -1,25 +1,20 @@
 // Test double for Firestore that enforces the same access rules as firestore.rules
-// (owner list here = ['owner@test.ph']).
+// (extra list here = shop account + owner@test.ph).
 import {getAuth} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-const OWNERS=['owner@test.ph','owner@labadabaw-pos.firebaseapp.com'];
+const EXTRA=['labadabaw@labadabaw-pos.firebaseapp.com','owner@test.ph'];
 const K='fakefs';let D;try{D=JSON.parse(localStorage.getItem(K))||{}}catch{D={}}
 window.__fakeD=D;window.__fakeSave=()=>{localStorage.setItem(K,JSON.stringify(D))};
 const L=new Set();const save=()=>{localStorage.setItem(K,JSON.stringify(D));for(const f of L)setTimeout(f)};
 const user=db=>getAuth(db.app).currentUser;
-const isOwner=u=>!!u&&OWNERS.includes(u.email);
-const isStaff=u=>isOwner(u)||(!!u&&!!D.access?.main&&(D.access.main.staffEmails||[]).includes(u.email));
+const isShop=u=>!!u&&(EXTRA.includes(u.email)||(!!D.access?.main&&(D.access.main.staffEmails||[]).includes(u.email)));
 const onlyChanges=(n,o,keys)=>{for(const k of new Set([...Object.keys(n),...Object.keys(o)]))if(JSON.stringify(n[k])!==JSON.stringify(o[k])&&!keys.includes(k))return false;return true};
-const STAFF_ORDER=['totalPaid','remainingBalance','paymentStatus','open','updatedAt','delivered','deliveredAt','deliveredDate','deliveredBy'];
-function allow(op,col,id,nd,od,u){const S=isStaff(u),O=isOwner(u);
+function allow(op,col,id,nd,od,u){const S=isShop(u);
   switch(col){
-    case 'config':case 'access':case 'staff':return op==='read'?S:O;
-    case 'products':if(op==='read')return S;if(op==='update')return O||(S&&onlyChanges(nd,od,['stock'])&&nd.stock<=od.stock);return O;
-    case 'customers':return op==='delete'?O:S;
-    case 'orders':if(op==='read')return S;if(op==='create')return S&&nd.status==='Active'&&nd.numberKey===id;if(op==='update')return O||(S&&onlyChanges(nd,od,STAFF_ORDER));return O;
-    case 'payments':if(op==='read')return S;if(op==='create')return S&&nd.voided===false&&nd.amount>0;if(op==='update')return O&&onlyChanges(nd,od,['voided','voidReason','voidedBy','voidedAt']);return false;
+    case 'config':case 'access':case 'staff':case 'products':case 'customers':case 'internal':return S;
+    case 'orders':if(op==='create')return S&&nd.numberKey===id;return S;
+    case 'payments':if(op==='read')return S;if(op==='create')return S&&nd.voided===false&&nd.amount>0;if(op==='update')return S&&onlyChanges(nd,od,['voided','voidReason','voidedBy','voidedAt']);return false;
     case 'closings':if(op==='read'||op==='create'||op==='update')return S;return false;
-    case 'internal':if(op==='read')return S;if(op==='create')return S&&nd.loads>0;return O;
-    case 'auditLogs':if(op==='read')return O;if(op==='create')return S;return false;}
+    case 'auditLogs':if(op==='read'||op==='create')return S;return false;}
   return false}
 window.__denials=[];
 const denied=(op,col)=>{window.__denials.push(op+' '+col);const e=new Error('Missing or insufficient permissions.');e.code='permission-denied';return e};

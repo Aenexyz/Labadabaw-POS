@@ -79,13 +79,8 @@ The Firebase config is already in `index.html` (`FIREBASE_CONFIG`). These values
      - Password: the shop's short password followed by `#labadabaw`
 
      (Firebase needs an email and at least 6 characters, so the app turns the username into that email and adds `#labadabaw` to the password. These are set by `SHOP_USER`, `SHOP_DOMAIN` and `PASS_SUFFIX` in `index.html`. Keep the actual password out of this repository.)
-   - the **owner PIN** account, used when the owner taps **Owner** and types the owner PIN:
-     - Email: `owner@labadabaw-pos.firebaseapp.com`
-     - Password: the owner PIN followed by `#labadabaw`
-
-     To change the owner PIN later, change this account's password in Firebase Authentication (new PIN + `#labadabaw`).
 3. **Create the database.** In **Build → Firestore Database → Create database**, choose a location near you (e.g. `asia-southeast1`, Singapore) and start in **production mode**.
-4. **Publish the security rules.** Open `firestore.rules` and replace `owner@example.com` with the owner's email (lowercase). Keep the second entry, `owner@labadabaw-pos.firebaseapp.com` (the owner PIN account). Paste the whole file into **Firestore Database → Rules** and click **Publish**.
+4. **Publish the security rules.** Open `firestore.rules` and replace `owner@example.com` with the owner's email (lowercase), so that account can open the shop too. Paste the whole file into **Firestore Database → Rules** and click **Publish**.
 5. **Host the app.** Either option works.
    - **GitHub Pages:** in this repo open **Settings → Pages**, set Source to **Deploy from a branch**, branch **main**, folder **/ (root)**, and save. The app will be at `https://aenexyz.github.io/Labadabaw-POS/`. (A free GitHub account can only publish Pages from a public repository.)
    - **Firebase Hosting:** `npm i -g firebase-tools`, then `firebase login`, then `firebase deploy --only hosting,firestore:rules --project labadabaw-pos` from this folder. You get `https://labadabaw-pos.web.app`.
@@ -93,13 +88,10 @@ The Firebase config is already in `index.html` (`FIREBASE_CONFIG`). These values
 7. **Set up the shop.** Open the app, type the **owner email** as the username, and enter the owner password. Fill in the setup screen: business name, prices and staff names. The shop account is already filled in.
 8. On each counter device, sign in once with username **Labadabaw** and the shop password. The device stays signed in after that. Staff pick their name and start working.
 
-### What each account can do (enforced by `firestore.rules`)
+### Owner PIN and what the rules protect
 
-- **Shop account:** add job orders and customers, record payments, mark orders paid and delivered, lower product stock (when products are used), close the shop (save or update the daily closing).
-- **Owner account:** everything else. That includes adding products, setting stock, changing prices and product prices, editing or voiding orders, changing laundry numbers, voiding payments, managing staff and allowed accounts, and reading the audit log.
-- Payments can never be deleted. The owner can only mark one **voided**, with a reason.
-- Audit log entries are write-once.
-- **Owner access asks only for the owner PIN.** It signs in to the owner PIN account behind the scenes, so the security rules still apply. "Use owner email instead" signs in with the owner's own email and password. One-off owner actions unlock for 10 minutes; the Owner button unlocks for 12 hours.
+- **Owner access asks only for the owner PIN**, checked on the device. There is no owner email or owner Firebase account to set up. Until an owner PIN is saved, the shop sign-in password works as the owner PIN. The first time it's used, the app checks it once against the shop account and saves it as a salted hash in the shop settings, so after that it also works offline. Change it under **Settings → Owner PIN**. One-off owner actions unlock for 10 minutes; the Owner button unlocks for 12 hours.
+- Because the PIN is checked in the app, the rules let every account that can open the shop do owner tasks. Someone with the shop password and technical skill could get around the PIN. The rules still make sure that a laundry number can only be used once, payments are never edited or deleted (only marked **voided**), closings are never deleted, and audit log entries are write-once.
 - Any account not on the allowed list sees "This account can't open the shop yet".
 
 To add another shop login later (e.g. username `Branch2`), create it in Firebase **Authentication** as `branch2@labadabaw-pos.firebaseapp.com`, with its short password + `#labadabaw`. Then add `Branch2` in the app under **Settings → Sign-in accounts** (owner only). Removing it there locks that login out.

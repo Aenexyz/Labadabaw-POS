@@ -3,94 +3,62 @@ rules_version = '2';
 // Laundry Tracker — Firestore security rules.
 // Paste this whole file into Firebase console → Firestore Database → Rules → Publish.
 //
-// EDIT THIS FIRST: put the owner's sign-in email (lowercase) in the list below.
-// Shop/staff accounts are NOT listed here: the owner adds them inside the app
-// (Settings → Sign-in accounts), which saves them in access/main.
+// Who can open the shop:
+//   - the shop account (username "Labadabaw"), always;
+//   - any other sign-in account the owner adds in the app (Settings → Sign-in accounts, saved in access/main);
+//   - optionally your own email: replace owner@example.com below (not required).
+// Owner access inside the app is unlocked with the owner PIN on the device, so every
+// account that can open the shop can also do owner tasks. The protections below that
+// never depend on who is signed in still apply: a laundry number can only be used once,
+// payments are never edited or deleted (only marked voided), closings are never deleted,
+// and the audit log is write-once.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // The second entry is the owner PIN account the app uses when the owner unlocks
-    // with the PIN (see README). Keep it.
-    function ownerEmails() { return ['owner@example.com', 'owner@labadabaw-pos.firebaseapp.com']; }
+    function extraEmails() { return ['labadabaw@labadabaw-pos.firebaseapp.com', 'owner@example.com']; }
 
     function signedIn() { return request.auth != null && request.auth.token.email != null; }
     function email() { return request.auth.token.email.lower(); }
-    function isOwner() { return signedIn() && email() in ownerEmails(); }
-    function isStaff() {
-      return isOwner() || (signedIn()
-        && exists(/databases/$(database)/documents/access/main)
-        && email() in get(/databases/$(database)/documents/access/main).data.staffEmails);
+    function isShop() {
+      return signedIn() && (email() in extraEmails()
+        || (exists(/databases/$(database)/documents/access/main)
+            && email() in get(/databases/$(database)/documents/access/main).data.staffEmails));
     }
-    // true when an update changes only the listed fields
     function onlyChanges(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
 
-    // Shop settings, prices, allowed accounts and staff names: owner only.
-    match /config/{id} { allow read: if isStaff(); allow write: if isOwner(); }
-    match /access/{id} { allow read: if isStaff(); allow write: if isOwner(); }
-    match /staff/{id}  { allow read: if isStaff(); allow write: if isOwner(); }
+    match /config/{id}    { allow read, write: if isShop(); }
+    match /access/{id}    { allow read, write: if isShop(); }
+    match /staff/{id}     { allow read, write: if isShop(); }
+    match /products/{id}  { allow read, write: if isShop(); }
+    match /customers/{id} { allow read, write: if isShop(); }
+    match /internal/{id}  { allow read, write: if isShop(); }
 
-    // Products: the owner adds them and sets prices and stock. Staff may only
-    // lower the stock count (it goes down when a job order uses a product).
-    match /products/{id} {
-      allow read: if isStaff();
-      allow create, delete: if isOwner();
-      allow update: if isOwner() || (isStaff()
-        && onlyChanges(['stock'])
-        && request.resource.data.stock <= resource.data.stock);
-    }
-
-    match /customers/{id} {
-      allow read, create, update: if isStaff();
-      allow delete: if isOwner();
-    }
-
-    // Job orders. The document id is the laundry number key, so a number can
-    // only be taken once. Staff may only record payment totals and delivery;
-    // editing charges, renumbering and voiding are owner-only.
+    // Job orders: the document id is the laundry number key, so a number can only be taken once.
     match /orders/{id} {
-      allow read: if isStaff();
-      allow create: if isStaff()
-        && request.resource.data.status == 'Active'
-        && request.resource.data.numberKey == id;
-      allow update: if isOwner() || (isStaff() && onlyChanges([
-        'totalPaid', 'remainingBalance', 'paymentStatus', 'open', 'updatedAt',
-        'delivered', 'deliveredAt', 'deliveredDate', 'deliveredBy']));
-      allow delete: if isOwner();
+      allow read, update, delete: if isShop();
+      allow create: if isShop() && request.resource.data.numberKey == id;
     }
 
-    // Payments are never edited or deleted. The owner may only mark one voided.
+    // Payments are never edited or deleted; they can only be marked voided.
     match /payments/{id} {
-      allow read: if isStaff();
-      allow create: if isStaff()
-        && request.resource.data.voided == false
-        && request.resource.data.amount > 0;
-      allow update: if isOwner()
-        && onlyChanges(['voided', 'voidReason', 'voidedBy', 'voidedAt']);
+      allow read: if isShop();
+      allow create: if isShop() && request.resource.data.voided == false && request.resource.data.amount > 0;
+      allow update: if isShop() && onlyChanges(['voided', 'voidReason', 'voidedBy', 'voidedAt']);
       allow delete: if false;
     }
 
-    // Daily closings (CLOSE SHOP): staff save the day's snapshot and may close
-    // again later the same day with newer figures. Never deleted.
+    // Daily closings (CLOSE SHOP): saved and re-saved, never deleted.
     match /closings/{id} {
-      allow read, create, update: if isStaff();
+      allow read, create, update: if isShop();
       allow delete: if false;
     }
 
-    // Villa / House laundry loads (no charge; counted for the gas tanks).
-    // Staff add entries; only the owner can change or remove them.
-    match /internal/{id} {
-      allow read: if isStaff();
-      allow create: if isStaff() && request.resource.data.loads > 0;
-      allow update, delete: if isOwner();
-    }
-
-    // Audit log: write-once, readable by the owner.
+    // Audit log: write-once.
     match /auditLogs/{id} {
-      allow read: if isOwner();
-      allow create: if isStaff();
+      allow read, create: if isShop();
       allow update, delete: if false;
     }
   }
