@@ -1,30 +1,28 @@
-"""Gas tank gauge on the owner dashboard: loads + extra dryer runs since the tank was installed, out of 220."""
+"""Gas tanks on the owner dashboard: up to 2 tanks of 220 loads/dryer runs, used in order."""
 import asyncio
 from playwright.async_api import async_playwright
 from helpers import *
+def pct_text(t,s): return s in t
 async def main():
   async with async_playwright() as p:
     b,pg=await new_page(p,1280,1000);await setup_local(pg)
-    await add_order(pg,'0001','Juan',loads=3,dryer=1);await add_order(pg,'0002','Maria',loads=2)
-    await owner_login(pg);await pg.wait_for_selector('#gasC h2');check('dashboard shows gas tank set-up',await pg.locator('#gasNew').count(),1)
+    await owner_login(pg);await pg.wait_for_selector('#gasC h2')
+    check('button says Add new gas tank','Add new gas tank' in await pg.text_content('#gasNew'),True)
     two=await pg.evaluate("(()=>{const d=new Date(Date.now()-2*864e5);const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T08:00'})()")
-    await pg.click('#gasNew');await pg.wait_for_selector('#gnD');await pg.fill('#gnD',two);check('default tank size 220',await pg.input_value('#gnC'),'220');await pg.click('#gnf button.go');await pg.wait_for_timeout(500)
-    t=await pg.text_content('#gasC')
-    check('uses = 5 loads + 1 dryer run = 6, 214 left','214 of 220' in t and 'Used since' in t and '6 (5 loads + 1 dryer runs)' in t,True)
-    check('percent shown','97%' in t,True)
-    check('estimate shown','Expected to run out' in t and 'in about' in t,True)
-    await pg.screenshot(path='/tmp/gas.png',clip=await pg.locator('#gasC').bounding_box())
-    # removed orders don't count
-    await pg.goto(LOCAL+'#today');await pg.click('.jo:has(.jo-no:text-is("0002")) [data-rmo]');await pg.fill('#askIn','test');await pg.click('#askOk');await pg.wait_for_timeout(300)
-    await pg.goto(LOCAL+'#dashboard');await pg.wait_for_selector('#gasC .gas-pct');await pg.wait_for_timeout(300);check('removed order not counted','216 of 220' in await pg.text_content('#gasC'),True)
-    # new tank resets the count and keeps history
-    await pg.click('#gasNew');await pg.wait_for_selector('#gnD');await pg.click('#gnf button.go');await pg.wait_for_timeout(500)
-    t=await pg.text_content('#gasC');check('new tank: full again','220 of 220' in t and '100%' in t,True);check('last tank remembered','Last tank: 4 uses' in t,True)
-    # low tank colours
-    # edit current tank: 76 already used
-    await pg.click('#gasCap');await pg.wait_for_selector('#geU');await pg.fill('#geU','76');await pg.click('#gef button.go');await pg.wait_for_timeout(400)
-    t=await pg.text_content('#gasC');check('76 already used: 144 of 220 left','144 of 220' in t and '76 already used' in t and '65%' in t,True)
-    await pg.goto(LOCAL+'#today');await add_order(pg,'0004','Rosa',loads=2,dryer=1);await pg.goto(LOCAL+'#dashboard');await pg.wait_for_selector('#gasC .gas-pct');await pg.wait_for_timeout(300)
-    check('new orders count on top: 141 left','141 of 220' in await pg.text_content('#gasC'),True)
-    check('no page errors',pg.errs,[]);await b.close()
+    await pg.click('#gasNew');await pg.wait_for_selector('#gnD');await pg.fill('#gnD',two);check('default 220',await pg.input_value('#gnC'),'220');await pg.fill('#gnU','76');await pg.click('#gnf button.go');await pg.wait_for_timeout(400)
+    t=await pg.text_content('#gasC');check('1 tank, 76 used: 144 of 220 left','144 of 220' in t and 'Space for a2nd tank' in t,True)
+    # second tank
+    await pg.click('#gasNew');await pg.wait_for_selector('#gnC');check('second tank: no date or already-used fields',(await pg.locator('#gnD').count(),await pg.locator('#gnU').count()),(0,0));await pg.click('#gnf button.go');await pg.wait_for_timeout(400)
+    t=await pg.text_content('#gasC');check('2 tanks: 364 of 440 left','364 of 440' in t and '(2 tanks)' in t,True)
+    check('tank 1 in use, tank 2 spare','Tank 1144 left · in use' in t and 'Tank 2220 left · spare' in t,True)
+    check('max 2: button off',await pg.is_disabled('#gasNew'),True)
+    # use up tank 1 (144 more) -> tank 2 in use
+    await pg.click('#gasCap');await pg.wait_for_selector('#geU');await pg.fill('#geU','220');await pg.click('#gef button.go');await pg.wait_for_timeout(400)
+    await pg.goto(LOCAL+'#today');await add_order(pg,'0001','Juan',loads=3,dryer=1);await pg.goto(LOCAL+'#dashboard');await pg.wait_for_selector('#gasC .gas-pct');await pg.wait_for_timeout(300)
+    t=await pg.text_content('#gasC');check('tank 1 empty, tank 2 has 216','Tank 10 left · empty' in t and 'Tank 2216 left · in use' in t,True)
+    check('button replaces the empty tank','replaces empty' in await pg.text_content('#gasNew') and not await pg.is_disabled('#gasNew'),True)
+    await pg.click('#gasNew');await pg.wait_for_selector('#gnC');check('says it replaces tank 1','replaces it' in await pg.text_content('.md'),True);await pg.click('#gnf button.go');await pg.wait_for_timeout(400)
+    t=await pg.text_content('#gasC');check('after replacing: 216 + 220 = 436 of 440','436 of 440' in t,True)
+    check('old tank in history','Last tank: 220 uses' in t,True)
+    check('no page errors',pg.errs,[]);await pg.screenshot(path='/tmp/gas2.png',clip=await pg.locator('#gasC').bounding_box());await b.close()
 asyncio.run(main())

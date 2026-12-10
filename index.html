@@ -208,12 +208,13 @@ code.j{font-size:12px;overflow-wrap:anywhere;color:var(--mut)}
 .bars.wk .br{grid-template-columns:84px minmax(0,1fr) auto}.bars .br.on span{font-weight:800;color:var(--blue)}
 .close-shop{width:100%;min-height:84px;font-size:clamp(24px,6vw,30px);font-weight:800;letter-spacing:.06em;background:#c42e27;border-color:#c42e27;color:#fff;border-radius:16px;justify-content:center}.close-shop:hover{background:#a8241e}
 .past{border-color:var(--blue);background:color-mix(in srgb,var(--bsoft) 55%,var(--card))}
-.gas{display:grid;grid-template-columns:170px minmax(0,1fr);gap:22px;align-items:center}
+.gas{display:grid;grid-template-columns:minmax(150px,300px) minmax(0,1fr);gap:22px;align-items:center}
+.gas-tanks{display:flex;gap:10px;align-items:flex-end}.gas-tanks figure{margin:0;text-align:center;font-size:13px;flex:1}.gas-tanks .tank{width:100%;height:auto;max-height:300px}.gas-tanks .slot{display:grid;place-items:center;min-height:220px;border:2px dashed var(--line);border-radius:40px;color:var(--mut);font-weight:600}
 .gas-art .tank{width:100%;height:auto;max-height:340px;display:block}
 .gas-pct{font-size:clamp(40px,6vw,56px);font-weight:800;letter-spacing:-.03em;line-height:1}
 .gas-bar{height:12px;border-radius:8px;background:var(--bsoft);overflow:hidden;margin:10px 0 6px}.gas-bar i{display:block;height:100%;border-radius:8px}
 .b-ok{background:#2f7df6}.b-warn{background:#f5a524}.b-bad{background:#e5484d}
-@media(max-width:600px){.gas{grid-template-columns:110px minmax(0,1fr);gap:14px}.gas .kv{flex-direction:column;gap:0}}
+@media(max-width:700px){.gas{grid-template-columns:1fr;gap:14px}.gas-tanks{max-width:320px;margin:0 auto}.gas .kv{flex-direction:column;gap:0}}
 .loading{min-height:100vh;display:grid;place-items:center;color:var(--mut);font-weight:600}
 </style>
 
@@ -572,34 +573,52 @@ function tankSVG(pct){const p=Math.max(0,Math.min(1,pct));const top=78,bot=318,l
   <rect x="32" y="128" width="106" height="8" rx="4" fill="#1b5fd9" opacity=".85"/><rect x="32" y="282" width="106" height="8" rx="4" fill="#1b5fd9" opacity=".85"/>
   <path d="M42 318 h86 l8 30 h-102 z" fill="url(#tkCap)"/><rect x="52" y="330" width="16" height="9" rx="3" fill="#0b2a5b" opacity=".5"/><rect x="102" y="330" width="16" height="9" rx="3" fill="#0b2a5b" opacity=".5"/>
   </svg>`}
-async function gasCard(t){const el=$('#gasC');if(!el)return;const g=cfg().gasTank;
-  if(!g?.startedAt){el.innerHTML=`<div class="gas"><div class="gas-art">${tankSVG(1)}</div><div><h2>Gas tank</h2><p class="mut">Track the LPG tank for the dryers. One tank lasts about ${cfg().gasCapacity||220} loads/dryer runs. Tell the app when the current tank was installed and it will count down from there.</p><button class="btn go" id="gasNew">Set up gas tank</button></div></div>`;$('#gasNew').onclick=()=>gasNewTank();return}
-  const start=ymd(g.startedAt);const{ords}=await rangeData(start,today());if(t!==DS.tok)return;
-  const since=ords.filter(o=>String(o.receivedAt)>=g.startedAt);const early=Math.max(0,Math.floor(+g.usedBefore||0));const used=early+since.reduce((s,o)=>s+gasUses(o),0);const cap=+g.capacity||220;const left=Math.max(0,cap-used);const pct=left/cap;
-  const days=Math.max(1,(Date.now()-new Date(g.startedAt))/864e5);const perDay=used/days;const dLeft=perDay>0?left/perDay:null;
+/* Up to MAX_TANKS tanks share the count: used = already used + loads/dryer runs since the first tank went in;
+   tank 1 empties first, then tank 2. Adding a tank drops any empty tank first. */
+const MAX_TANKS=2;
+const gasTanks=g=>g?.tanks?.length?g.tanks:(g?.startedAt?[{capacity:+g.capacity||220,addedAt:g.startedAt}]:[]);
+async function gasUsed(g){const start=ymd(g.startedAt);const{ords}=await rangeData(start,today());const since=ords.filter(o=>active(o)&&String(o.receivedAt)>=g.startedAt);
+  const early=Math.floor(+g.usedBefore||0);return{since,early,used:Math.max(0,early+since.reduce((s,o)=>s+gasUses(o),0))}}
+function tankLevels(tanks,used){let rest=used;return tanks.map(t=>{const c=+t.capacity||220;const u=Math.min(c,Math.max(0,rest));rest-=c;return{cap:c,used:u,left:c-u,pct:(c-u)/c}})}
+async function gasCard(t){const el=$('#gasC');if(!el)return;const g=cfg().gasTank;const tanks=gasTanks(g);
+  if(!tanks.length){el.innerHTML=`<div class="gas"><div class="gas-art">${tankSVG(1)}</div><div><h2>Gas tanks</h2><p class="mut">Track the LPG tanks for the dryers — up to ${MAX_TANKS} tanks, each lasting about 220 loads/dryer runs. Add the tank you're using now and the app counts down from there.</p><button class="btn go" id="gasNew">${ic('plus',18)}Add new gas tank</button></div></div>`;$('#gasNew').onclick=()=>gasAdd();return}
+  const{since,early,used}=await gasUsed(g);if(t!==DS.tok)return;
+  const lv=tankLevels(tanks,used);const cap=lv.reduce((s,x)=>s+x.cap,0),left=lv.reduce((s,x)=>s+x.left,0),pct=left/cap;
+  const days=Math.max(1,(Date.now()-new Date(g.startedAt))/864e5);const perDay=(used-Math.max(0,early))/days;const dLeft=perDay>0?left/perDay:null;
   const emptyOn=dLeft!=null?addDays(today(),Math.floor(dLeft)):null;const cls=pct<=.1?'bad':pct<=.25?'warn':'ok';
-  el.innerHTML=`<div class="gas"><div class="gas-art">${tankSVG(pct)}</div><div class="gas-info"><div class="ch" style="margin:0"><h2>Gas tank</h2><span class="pill ${pct<=.1?'up':pct<=.25?'pp':'pd'}">${pct<=0?'Empty':pct<=.1?'Refill now':pct<=.25?'Running low':'OK'}</span></div>
-   <div class="gas-pct st-${cls}">${Math.round(pct*100)}%</div><div style="font-size:18px"><b>${left}</b> of ${cap} loads/dryer runs left</div>
+  const hasEmpty=lv.some(x=>x.left<=0);const canAdd=tanks.length<MAX_TANKS||hasEmpty;const inUse=lv.findIndex(x=>x.left>0);
+  el.innerHTML=`<div class="gas"><div class="gas-tanks">${lv.map((x,i)=>`<figure>${tankSVG(x.pct).replace(/id="tk/g,`id="tk${i}`).replace(/url\(#tk/g,`url(#tk${i}`)}<figcaption><b>Tank ${i+1}</b><br><span class="st-${x.pct<=.1?'bad':x.pct<=.25?'warn':'ok'}">${x.left} left</span> · <span class="mut">${x.left<=0?'empty':i===inUse?'in use':'spare'}</span></figcaption></figure>`).join('')}${tanks.length<MAX_TANKS?`<figure class="slot"><div>Space for a<br>2nd tank</div></figure>`:''}</div>
+   <div class="gas-info"><div class="ch" style="margin:0"><h2>Gas tanks</h2><span class="pill ${pct<=.1?'up':pct<=.25?'pp':'pd'}">${pct<=0?'Empty':pct<=.1?'Refill now':pct<=.25?'Running low':'OK'}</span></div>
+   <div class="gas-pct st-${cls}">${Math.round(pct*100)}%</div><div style="font-size:18px"><b>${left}</b> of ${cap} loads/dryer runs left${tanks.length>1?` <span class="mut small">(${tanks.length} tanks)</span>`:''}</div>
    <div class="gas-bar"><i style="width:${(pct*100).toFixed(1)}%" class="b-${cls}"></i></div>
-   <div class="kv"><span>Used since ${esc(fmtDate(start))}</span><b>${used} (${early?early+' already used + ':''}${since.filter(active).reduce((s,o)=>s+(+o.loads||0),0)} loads + ${since.filter(active).reduce((s,o)=>s+dryCount(o),0)} dryer runs)</b></div>
+   <div class="kv"><span>Used since ${esc(fmtDate(ymd(g.startedAt)))}</span><b>${used} (${early>0?early+' already used + ':''}${since.reduce((s,o)=>s+(+o.loads||0),0)} loads + ${since.reduce((s,o)=>s+dryCount(o),0)} dryer runs${early<0?' − earlier tanks':''})</b></div>
    <div class="kv"><span>Average use</span><b>${perDay.toFixed(1)} a day</b></div>
    <div class="kv"><span>Expected to run out</span><b class="st-${cls}">${pct<=0?'Now':dLeft==null?'Not enough data yet':dLeft<1?'Today':`in about ${Math.round(dLeft)} day${Math.round(dLeft)==1?'':'s'} (${esc(fmtDate(emptyOn).replace(/, \d{4}$/,''))})`}</b></div>
-   <div class="row" style="margin-top:10px"><button class="btn go" id="gasNew">New tank installed</button><button class="btn sm" id="gasCap">Edit tank</button>${(g.history||[]).length?`<span class="mut small">Last tank: ${esc(String(g.history.at(-1).used))} uses in ${esc(String(g.history.at(-1).days))} days</span>`:''}</div></div></div>`;
-  $('#gasNew').onclick=()=>gasNewTank(used);$('#gasCap').onclick=()=>gasEdit()}
-async function gasNewTank(usedOld){if(!await requireOwner('Record a new gas tank'))return;const now=new Date();const dv=ymd(now)+'T'+pad(now.getHours())+':'+pad(now.getMinutes());const g=cfg().gasTank;
-  const m=modal(`<h2>New gas tank installed</h2><p class="mut">The count starts again from here. Laundry received after this time uses the new tank.</p><form id="gnf" class="grid"><label class="f">Installed on<input id="gnD" type="datetime-local" value="${dv}" max="${dv}"></label><div class="two"><label class="f">Tank lasts (loads/dryer runs)<input id="gnC" type="number" min="1" step="1" inputmode="numeric" value="${+g?.capacity||cfg().gasCapacity||220}"></label><label class="f">Already used before this (optional)<input id="gnU" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label></div><p class="err" id="gnE"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button class="btn go">Save</button></div></form>`);
-  $('#gnf',m.el).onsubmit=async e=>{e.preventDefault();const dvIn=$('#gnD',m.el).value;const d=dvIn===dv?new Date():new Date(dvIn),c=Math.floor(+$('#gnC',m.el).value||0);if(isNaN(d)||d>new Date(Date.now()+6e4)){$('#gnE',m.el).textContent='Pick a date and time up to now.';return}if(c<1){$('#gnE',m.el).textContent='Enter how many uses a tank lasts.';return}
-    const nc=JSON.parse(JSON.stringify(cfg()));const hist=[...(g?.history||[])];if(g?.startedAt&&usedOld!=null)hist.push({startedAt:g.startedAt,endedAt:d.toISOString(),used:usedOld,capacity:+g.capacity||220,days:Math.max(1,Math.round((d-new Date(g.startedAt))/864e5))});
-    const ub=Math.max(0,Math.floor(+$('#gnU',m.el).value||0));if(ub>=c){$('#gnE',m.el).textContent='Already used must be less than the tank size.';return}
-    nc.gasTank={startedAt:d.toISOString(),capacity:c,usedBefore:ub,history:hist.slice(-20)};nc.gasCapacity=c;nc.updatedAt=nowISO();
-    try{await S.store.set('config/main',nc);audit('Gas tank replaced','settings/gasTank',g?{startedAt:g.startedAt,used:usedOld}:null,{startedAt:nc.gasTank.startedAt,capacity:c});m.close();toast('New gas tank recorded','good')}catch(x){$('#gnE',m.el).textContent='Could not save: '+fbErr(x)}}}
-async function gasEdit(){if(!await requireOwner('Edit the gas tank'))return;const g=cfg().gasTank||{};
-  const m=modal(`<h2>Edit current gas tank</h2><p class="mut">Installed ${esc(fmtDT(g.startedAt))}. Use "Already used" for loads/dryer runs from this tank that weren't entered in the app.</p><form id="gef" class="grid"><div class="two"><label class="f">Already used (not in the app)<input id="geU" type="number" min="0" step="1" inputmode="numeric"></label><label class="f">Tank lasts (loads/dryer runs)<input id="geC" type="number" min="1" step="1" inputmode="numeric"></label></div><p class="err" id="geE"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button class="btn go">Save</button></div></form>`);
-  $('#geU',m.el).value=Math.floor(+g.usedBefore||0);$('#geC',m.el).value=+g.capacity||220;
-  $('#gef',m.el).onsubmit=async e=>{e.preventDefault();const u=Math.floor(+$('#geU',m.el).value),c=Math.floor(+$('#geC',m.el).value);if(!(u>=0)||!(c>0)){$('#geE',m.el).textContent='Enter whole numbers.';return}
-    const nc=JSON.parse(JSON.stringify(cfg()));nc.gasTank={...nc.gasTank,usedBefore:u,capacity:c};nc.gasCapacity=c;nc.updatedAt=nowISO();
-    try{await S.store.set('config/main',nc);audit('Gas tank edited','settings/gasTank',{usedBefore:g.usedBefore||0,capacity:g.capacity},{usedBefore:u,capacity:c});m.close();toast('Gas tank updated','good')}catch(x){$('#geE',m.el).textContent='Could not save: '+fbErr(x)}}}
-
+   <div class="row" style="margin-top:10px"><button class="btn go" id="gasNew" ${canAdd?'':'disabled title="Already 2 tanks with gas"'}>${ic('plus',18)}${hasEmpty?'Add new gas tank (replaces empty)':'Add new gas tank'}</button><button class="btn sm" id="gasCap">Edit</button>${canAdd?'':'<span class="mut small">Max 2 tanks</span>'}${(g.history||[]).length?`<span class="mut small">Last tank: ${esc(String(g.history.at(-1).used))} uses in ${esc(String(g.history.at(-1).days))} days</span>`:''}</div></div></div>`;
+  $('#gasNew').onclick=()=>gasAdd();$('#gasCap').onclick=()=>gasEdit()}
+async function gasAdd(){if(!await requireOwner('Add a gas tank'))return;const g=cfg().gasTank;let tanks=gasTanks(g).map(x=>({...x}));const first=!tanks.length;
+  const now=new Date();const dv=ymd(now)+'T'+pad(now.getHours())+':'+pad(now.getMinutes());
+  let used=0;if(!first)used=(await gasUsed(g)).used;const lv=tankLevels(tanks,used);const empties=lv.filter(x=>x.left<=0).length;
+  if(!first&&tanks.length>=MAX_TANKS&&!empties){toast('Already 2 tanks with gas','bad');return}
+  const m=modal(`<h2>Add new gas tank</h2><p class="mut">${first?'Start tracking with the tank in use now.':empties?`Tank 1 is empty — the new tank replaces it.`:'Adds a second tank. It is used after the current one runs out.'}</p><form id="gnf" class="grid">${first?`<label class="f">Installed on<input id="gnD" type="datetime-local" value="${dv}" max="${dv}"></label>`:''}<div class="two"><label class="f">This tank lasts (loads/dryer runs)<input id="gnC" type="number" min="1" step="1" inputmode="numeric" value="220"></label>${first?`<label class="f">Already used from it (optional)<input id="gnU" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>`:''}</div><p class="err" id="gnE"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button class="btn go">Add tank</button></div></form>`);
+  $('#gnf',m.el).onsubmit=async e=>{e.preventDefault();const E=$('#gnE',m.el),c=Math.floor(+$('#gnC',m.el).value||0);if(c<1){E.textContent='Enter how many uses the tank lasts.';return}
+    const nc=JSON.parse(JSON.stringify(cfg()));let ng;
+    if(first){const dIn=$('#gnD',m.el).value;const d=dIn===dv?new Date():new Date(dIn);if(isNaN(d)||d>new Date(Date.now()+6e4)){E.textContent='Pick a date and time up to now.';return}
+      const ub=Math.max(0,Math.floor(+$('#gnU',m.el).value||0));if(ub>=c){E.textContent='Already used must be less than the tank size.';return}
+      ng={startedAt:d.toISOString(),usedBefore:ub,tanks:[{capacity:c,addedAt:d.toISOString()}],history:g?.history||[]}}
+    else{const hist=[...(g.history||[])];let ub=Math.floor(+g.usedBefore||0);
+      while(tanks.length&&tankLevels(tanks,used)[0].left<=0){const t0=tanks.shift();ub-=t0.capacity;used-=t0.capacity;hist.push({startedAt:t0.addedAt||g.startedAt,endedAt:nowISO(),used:t0.capacity,capacity:t0.capacity,days:Math.max(1,Math.round((Date.now()-new Date(t0.addedAt||g.startedAt))/864e5))})}
+      if(tanks.length>=MAX_TANKS){E.textContent='Already 2 tanks with gas.';return}
+      tanks.push({capacity:c,addedAt:nowISO()});ng={startedAt:g.startedAt,usedBefore:ub,tanks,history:hist.slice(-20)}}
+    nc.gasTank=ng;nc.updatedAt=nowISO();
+    try{await S.store.set('config/main',nc);audit('Gas tank added','settings/gasTank',g?{tanks:gasTanks(g).length}:null,{tanks:ng.tanks.length,capacity:c});m.close();toast('Gas tank added','good')}catch(x){E.textContent='Could not save: '+fbErr(x)}}}
+async function gasEdit(){if(!await requireOwner('Edit the gas tanks'))return;const g=cfg().gasTank||{};const tanks=gasTanks(g);
+  const m=modal(`<h2>Edit gas tanks</h2><p class="mut">Tracking since ${esc(fmtDT(g.startedAt))}. "Already used" is for loads/dryer runs from these tanks that weren't entered in the app.</p><form id="gef" class="grid"><label class="f">Already used (not in the app)<input id="geU" type="number" min="0" step="1" inputmode="numeric"></label>${tanks.map((x,i)=>`<label class="f">Tank ${i+1} lasts (loads/dryer runs)<input data-tc="${i}" type="number" min="1" step="1" inputmode="numeric" value="${+x.capacity||220}"></label>`).join('')}${tanks.length>1?`<label class="tg"><input type="checkbox" id="geR"> Remove tank 2</label>`:''}<p class="err" id="geE"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button class="btn go">Save</button></div></form>`);
+  $('#geU',m.el).value=Math.max(0,Math.floor(+g.usedBefore||0));
+  $('#gef',m.el).onsubmit=async e=>{e.preventDefault();const u=Math.floor(+$('#geU',m.el).value);const caps=$$('[data-tc]',m.el).map(i=>Math.floor(+i.value));if(!(u>=0)||caps.some(c=>!(c>0))){$('#geE',m.el).textContent='Enter whole numbers.';return}
+    const nc=JSON.parse(JSON.stringify(cfg()));let nt=tanks.map((x,i)=>({...x,capacity:caps[i]}));if($('#geR',m.el)?.checked)nt=nt.slice(0,1);
+    const keepNeg=Math.floor(+g.usedBefore||0)<0&&u===0;nc.gasTank={...g,usedBefore:keepNeg?g.usedBefore:u,tanks:nt};delete nc.gasTank.capacity;nc.updatedAt=nowISO();
+    try{await S.store.set('config/main',nc);audit('Gas tanks edited','settings/gasTank',{usedBefore:g.usedBefore||0,tanks:tanks.map(x=>x.capacity)},{usedBefore:nc.gasTank.usedBefore,tanks:nt.map(x=>x.capacity)});m.close();toast('Gas tanks updated','good')}catch(x){$('#geE',m.el).textContent='Could not save: '+fbErr(x)}}}
 const weekOf=d=>{const k=(parseYmd(d).getDay()+6)%7;const a=addDays(d,-k);return[a,addDays(a,6)]};
 V.dashboard={title:'Dashboard',owner:true,mount(el){
   el.innerHTML=`<div class="dhead"><div><h2 id="dH"></h2><p class="mut small" style="margin:2px 0 0">Sales count on the day laundry is received. Collected counts on the day money is paid.</p></div><label class="f inline">Date<input type="date" id="dDate" value="${DS.date}"></label></div>
