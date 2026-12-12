@@ -320,7 +320,7 @@ class Local{constructor(){this.kind='local';this.k='laundry-tracker-local-v1';tr
   async createUnique(p,d){const r=await this.claim(p);if(r==='ok')await this.set(p,d);return r}
   async incr(p,f,n){const d=await this.get(p);if(d)await this.update(p,{[f]:(+d[f]||0)+n})}
 }
-const fbErr=e=>({'permission-denied':'This account is not allowed to do that.','unavailable':'No internet connection right now.'})[e?.code]||e?.message||String(e);
+const fbErr=e=>({'permission-denied':'Firebase refused this save. The Firestore rules may be out of date: copy the latest firestore.rules from GitHub into Firebase → Firestore Database → Rules and tap Publish.','unavailable':'No internet connection right now.'})[e?.code]||e?.message||String(e);
 /* Offline: Firestore keeps a copy on this device. Writes are applied locally at once and uploaded when the
    internet is back, so the app never waits on the server for a write; a later upload failure is reported. */
 let PEND=0;const pendUI=()=>{clearTimeout(pendUI.t);pendUI.t=setTimeout(()=>{if(S.screen==='app')chrome()},150)};
