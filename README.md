@@ -48,7 +48,7 @@ Owner access lasts 12 hours, or until **Owner → Leave owner access**. If staff
   - products, added by tapping quick buttons
 
   There is no payment, contact or address on this form. The total and the **Save** button stay at the bottom of the screen.
-- **Payments happen on the job order card.** **Mark paid** takes the full balance (Cash, GCash, Maya, Bank Transfer or Other, with an optional reference number). "Customer paying only part?" records a partial amount. Each payment is its own record. Payments are never overwritten or deleted, only cancelled with a reason.
+- **Payments happen on the job order card.** **Mark paid** takes the full balance (Cash, MariBank in light orange, or BPI in light red; MariBank and BPI take an optional reference number). "Customer paying only part?" records a partial amount. Each payment is its own record. Payments are never overwritten or deleted, only cancelled with a reason.
 - **Edit / Remove job orders (owner).** Edit changes the name, loads, dryer runs, products and note, and links to changing the laundry number. Remove takes the order out of the job orders, receivables and totals, and cancels its payments. It stays in All Records as *Removed*, with the reason in the audit log.
 - **Products & stock.** Lists products and add-ons (dryer, and others such as folding) with prices and stock. New prices apply to new job orders only.
 - **Side menu** starts collapsed to icons. ☰ expands it, and the setting is remembered. On phones, staff get a bottom bar (Orders, Add, Customers, Products); the owner gets Dashboard, Reports and More (the grouped menu).
@@ -144,6 +144,7 @@ python tests/test_smoke.py                   # mandatory tests 1-4 and 7-10: 600
 python tests/test_payments_next_day.py       # tests 5-6: next-day payment counts in that day's collections; two orders stay separate
 python tests/test_gas_tank.py                # gas tanks: up to 2 x 220, used in order, already-used, replace empty
 python tests/test_villa_house.py             # villa/house loads: gas tank only, not sales; owner can remove
+python tests/test_pay_methods.py             # Cash / MariBank / BPI, colours, old methods still counted
 python tests/test_reports.py                 # owner reports: daily/weekly/monthly, totals first, sales itemized per day
 python tests/test_past_days.py               # add/edit previous job orders per day, payment corrections, records grouped by day
 python tests/test_past_entry.py              # owner adds a past-dated job order (picked up / paid), counted on that day

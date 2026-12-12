@@ -20,7 +20,7 @@ async def main():
     await pg.click('#menuBtn');await pg.wait_for_selector('#sfOut',state='visible');await pg.click('#sfOut')
     await pg.wait_for_selector('#lg');check('username prefilled',await pg.input_value('#lgE'),'Labadabaw')
     await pg.fill('#lgP','testpin');await pg.click('#lg button.go');await pick_staff(pg,'Ben')
-    await add_order(pg,'0089','Lito',loads=2,dryer=1);await mark_paid(pg,'0089',method='Maya')
+    await add_order(pg,'0089','Lito',loads=2,dryer=1);await mark_paid(pg,'0089',method='BPI')
     await pg.click('.jo:has(.jo-no:text-is("0089")) [data-dl]');await pg.wait_for_timeout(250)
     o={x['no']:x for x in await orders(pg)};check('shop: order, payment, delivery',(o['0089']['total'],o['0089']['status'],o['0089']['delivered']),(450,'Paid',True))
     # same-moment duplicate from another device (not yet seen here)

@@ -11,11 +11,11 @@ async def main():
     await pg.goto(LOCAL+'#reports');await pg.wait_for_selector('#unl');check('staff cannot open Reports without owner',True,True);await pg.goto(LOCAL+'#today');await pg.wait_for_selector('.addbig')
     await add_order(pg,'0088','Juan',loads=3);await add_order(pg,'0089','Lito',loads=2,dryer=1);await add_order(pg,'0090','Rosa',loads=1)
     check('first tile counts loads',(await pg.text_content('#tTiles .tile')).startswith('Loads today6'),True)
-    await mark_paid(pg,'0088',method='GCash',ref='GC123')
+    await mark_paid(pg,'0088',method='MariBank',ref='MB123')
     await pg.click('.jo:has(.jo-no:text-is("0088")) [data-dl]');await pg.wait_for_timeout(250)
     await pg.click('.jo:has(.jo-no:text-is("0089")) [data-dl]');await pg.click('#dPay');await pg.click('#qpOk');await pg.wait_for_timeout(500)
     o={x['no']:x for x in await orders(pg)}
-    check('0088 paid by GCash and delivered',(o['0088']['status'],o['0088']['delivered']),('Paid',True))
+    check('0088 paid by MariBank and delivered',(o['0088']['status'],o['0088']['delivered']),('Paid',True))
     check('0089 collect-then-deliver',(o['0089']['status'],o['0089']['delivered'],o['0089']['total']),('Paid',True,450))
     # edit: add a dryer run to 0090 (owner PIN)
     await pg.click('.jo:has(.jo-no:text-is("0090")) [data-ed]');await pg.fill('#opin','1234');await pg.click('#opf button.pri');await pg.wait_for_selector('#eSave')
