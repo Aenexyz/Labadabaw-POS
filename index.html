@@ -592,7 +592,7 @@ async function internalLoads(fromISO,a,b){const w=fromISO?{where:[['at','>=',fro
   return{rows,villa:rows.filter(r=>r.kind==='Villa').reduce((s,r)=>s+(+r.loads||0),0),house:rows.filter(r=>r.kind==='House').reduce((s,r)=>s+(+r.loads||0),0)}}
 
 /* ----- hidden summary for Siri / Apple Shortcuts (Firebase only, not shown anywhere in the app) -----
-   summary/main holds today's loads, total sales, cash on hand, total unpaid, detergent gallons left and gas tank % left, plus one sentence to read. Any shop device
+   summary/main holds today's loads, total sales, cash on hand, total unpaid, detergent gallons left and gas tank % left, plus one sentence to read, and the same for yesterday (yesterday.*). Any shop device
    keeps it current: a few seconds after data changes (at most once a minute), at start and at CLOSE SHOP. It is only
    written once the day's data has loaded and nothing was refused, and only when a figure changed. */
 const SUM={timer:0,due:0,force:false,last:0,lastJson:'',busy:false,loaded:new Set(),slow:{at:0,v:null}};
@@ -606,12 +606,14 @@ async function sumSupplies(){/* gas and detergent look back to when tracking sta
   const d=cfg().detergent,gal=detGallons(d);if(gal.length){const lv=tankLevels(gal,await detUsed(d));const left=lv.reduce((s,x)=>s+x.left,0);out.detergent={gallonsLeft:Math.round(left/DET_LOADS*10)/10}}
   SUM.slow={at:Date.now(),v:out};return out}
 async function sumWrite(force){if(S._store?.kind!=='firebase'||!S.config)return;if(SUM.busy){sumSoon(force);return}if(!['recent','payments'].every(k=>SUM.loaded.has(k)))return;if(String(S.err||'').startsWith('Firebase refused'))return;
-  SUM.busy=true;try{const t=today();const[{ords,pays},sup]=await Promise.all([rangeData(t,t),sumSupplies()]);const z=summarize(ords,pays,t,t);const ar=arStats();
+  SUM.busy=true;try{const t=today(),y=addDays(t,-1);const[{ords,pays},yd,sup]=await Promise.all([rangeData(t,t),rangeData(y,y),sumSupplies()]);const z=summarize(ords,pays,t,t),zy=summarize(yd.ords,yd.pays,y,y);const ar=arStats();
     const gasPct=sup.gas?Math.round(sup.gas.loadsLeft/sup.gas.capacity*100):null,galLeft=sup.detergent?sup.detergent.gallonsLeft:null;
     const at=new Date().toLocaleTimeString('en-PH',{hour:'numeric',minute:'2-digit'});
     const doc={date:t,loads:z.loads,totalSales:P(z.charges),cashOnHand:P(z.methods.Cash||0),totalUnpaid:P(ar.total),detergentGallonsLeft:galLeft,gasTankPercentLeft:gasPct,
       speech:[`As of ${at}: ${z.loads} load${z.loads==1?'':'s'} today.`,`Total sales ${sayP(z.charges)}.`,`Cash on hand ${sayP(z.methods.Cash||0)}.`,`Total unpaid ${sayP(ar.total)}.`,
-        galLeft==null?'':`Detergent: ${galTxt(galLeft)} left.`,gasPct==null?'':`Gas tank: ${gasPct} percent left.`].filter(Boolean).join(' ')};
+        galLeft==null?'':`Detergent: ${galTxt(galLeft)} left.`,gasPct==null?'':`Gas tank: ${gasPct} percent left.`].filter(Boolean).join(' '),
+      yesterday:{date:y,loads:zy.loads,totalSales:P(zy.charges),cashOnHand:P(zy.methods.Cash||0),unpaid:P(zy.unpaid),
+        speech:[`Yesterday, ${parseYmd(y).toLocaleDateString('en-PH',{weekday:'long',month:'long',day:'numeric'})}: ${zy.loads} load${zy.loads==1?'':'s'}.`,`Total sales ${sayP(zy.charges)}.`,`Cash on hand ${sayP(zy.methods.Cash||0)}.`,zy.unpaid?`Still unpaid from yesterday ${sayP(zy.unpaid)}.`:'Everything from yesterday is paid.'].join(' ')}};
     const j=JSON.stringify(doc);if(!force&&j===SUM.lastJson)return;
     await S.store.set('summary/main',{...doc,updatedAt:nowISO()});SUM.lastJson=j;SUM.last=Date.now()}
   finally{SUM.busy=false}}
