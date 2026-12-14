@@ -592,7 +592,7 @@ async function internalLoads(fromISO,a,b){const w=fromISO?{where:[['at','>=',fro
   return{rows,villa:rows.filter(r=>r.kind==='Villa').reduce((s,r)=>s+(+r.loads||0),0),house:rows.filter(r=>r.kind==='House').reduce((s,r)=>s+(+r.loads||0),0)}}
 
 /* ----- hidden summary for Siri / Apple Shortcuts (Firebase only, not shown anywhere in the app) -----
-   summary/main holds today's, this week's and this month's figures plus ready-to-read sentences. Any shop device
+   summary/main holds today's loads, total sales, cash on hand, total unpaid, detergent gallons left and gas tank % left, plus one sentence to read. Any shop device
    keeps it current: a few seconds after data changes (at most once a minute), at start and at CLOSE SHOP. It is only
    written once the day's data has loaded and nothing was refused, and only when a figure changed. */
 const SUM={timer:0,due:0,force:false,last:0,lastJson:'',busy:false,loaded:new Set(),slow:{at:0,v:null}};
@@ -600,39 +600,20 @@ function sumSoon(force){if(S._store?.kind!=='firebase')return;const wait=force?3
   if(SUM.timer&&SUM.due<=due){SUM.force=SUM.force||!!force;return}/* a sooner write is already planned */
   clearTimeout(SUM.timer);SUM.due=due;SUM.force=SUM.force||!!force;SUM.timer=setTimeout(()=>{const f=SUM.force;SUM.timer=0;SUM.force=false;sumWrite(f).catch(x=>console.warn('summary',x))},wait)}
 const sayP=c=>{const v=P(c);const w=Math.round(v);return(Math.abs(v-w)<.005?w.toLocaleString('en-PH'):v.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2}))+' pesos'};
-async function sumPeriod(a,b){const{ords,pays}=await rangeData(a,b);const z=summarize(ords,pays,a,b);const il=await internalLoads(null,a,b);const by={};
-  for(const p of pays)if(!p.voided&&p.paymentMethod==='Cash'){const n=p.recordedBy||'Unknown';by[n]=P((C(by[n]||0))+C(p.amount))}
-  const act=ords.filter(active);
-  return{from:a,to:b,jobOrders:z.orders,loads:z.loads,villaLoads:il.villa,houseLoads:il.house,dryerRuns:z.dryN,sales:P(z.charges),paidOnTheseOrders:P(act.reduce((s,o)=>s+C(o.totalPaid),0)),unpaid:P(z.unpaid),
-    received:P(z.coll),cash:P(z.methods.Cash||0),maribank:P(z.methods.MariBank||0),bpi:P(z.methods.BPI||0),otherReceived:P(z.coll-(z.methods.Cash||0)-(z.methods.MariBank||0)-(z.methods.BPI||0)),cashByStaff:by,
-    detergentGallons:Math.round((z.loads+il.villa+il.house)/DET_LOADS*10)/10}}
 async function sumSupplies(){/* gas and detergent look back to when tracking started: refresh at most every 15 minutes */
-  if(SUM.slow.v&&Date.now()-SUM.slow.at<15*60000)return SUM.slow.v;const out={gas:null,detergent:null};const avg=await detAvg().catch(()=>0);
-  const g=cfg().gasTank,tanks=gasTanks(g);if(tanks.length){const{used}=await gasUsed(g);const lv=tankLevels(tanks,used);const left=lv.reduce((s,x)=>s+x.left,0);out.gas={tanks:lv.length,loadsLeft:left,tankLevels:lv.map(x=>x.left)}}
-  const d=cfg().detergent,gal=detGallons(d);if(gal.length){const used=await detUsed(d);const lv=tankLevels(gal,used);const left=lv.reduce((s,x)=>s+x.left,0);const days=avg>0?left/avg:null;
-    out.detergent={loadsLeft:left,gallonsLeft:Math.round(left/DET_LOADS*10)/10,unopenedGallons:lv.filter(x=>x.left>=x.cap).length,avgLoadsPerDay:Math.round(avg*10)/10,daysLeft:days==null?null:Math.round(days*10)/10,runOutDate:days==null?null:addDays(today(),Math.floor(days))}}
+  if(SUM.slow.v&&Date.now()-SUM.slow.at<15*60000)return SUM.slow.v;const out={gas:null,detergent:null};
+  const g=cfg().gasTank,tanks=gasTanks(g);if(tanks.length){const{used}=await gasUsed(g);const lv=tankLevels(tanks,used);out.gas={loadsLeft:lv.reduce((s,x)=>s+x.left,0),capacity:lv.reduce((s,x)=>s+x.cap,0)}}
+  const d=cfg().detergent,gal=detGallons(d);if(gal.length){const lv=tankLevels(gal,await detUsed(d));const left=lv.reduce((s,x)=>s+x.left,0);out.detergent={gallonsLeft:Math.round(left/DET_LOADS*10)/10}}
   SUM.slow={at:Date.now(),v:out};return out}
-function sumSpeech(label,x,extra=''){const parts=[`${label}: ${x.loads} load${x.loads==1?'':'s'} from ${x.jobOrders} job order${x.jobOrders==1?'':'s'}.`,`Sales ${sayP(C(x.sales))}.`];
-  const r=[x.cash?`cash ${sayP(C(x.cash))}`:'',x.maribank?`MariBank ${sayP(C(x.maribank))}`:'',x.bpi?`BPI ${sayP(C(x.bpi))}`:'',x.otherReceived?`other ${sayP(C(x.otherReceived))}`:''].filter(Boolean);
-  const only=r.length===1?(x.cash?'all cash':x.maribank?'all MariBank':x.bpi?'all BPI':''):'';
-  parts.push(x.received?`Received ${sayP(C(x.received))}${r.length>1?': '+r.join(', '):only?', '+only:''}.`:'No payments received.');
-  if(x.unpaid)parts.push(`Unpaid ${sayP(C(x.unpaid))}.`);{const own=[x.villaLoads?`${x.villaLoads} villa`:'',x.houseLoads?`${x.houseLoads} house`:''].filter(Boolean);if(own.length)parts.push(`Also ${own.join(' and ')} load${(x.villaLoads+x.houseLoads)==1?'':'s'}, no charge.`)}
-  return parts.join(' ')+extra}
 async function sumWrite(force){if(S._store?.kind!=='firebase'||!S.config)return;if(SUM.busy){sumSoon(force);return}if(!['recent','payments'].every(k=>SUM.loaded.has(k)))return;if(String(S.err||'').startsWith('Firebase refused'))return;
-  SUM.busy=true;try{const t=today(),[wa,wb]=weekOf(t),ma=t.slice(0,8)+'01';
-    const[day,week,month,sup]=await Promise.all([sumPeriod(t,t),sumPeriod(wa,t),sumPeriod(ma,t),sumSupplies()]);const ar=arStats();
-    const now=new Date();const at=now.toLocaleTimeString('en-PH',{hour:'numeric',minute:'2-digit'});const dname=now.toLocaleDateString('en-PH',{weekday:'long',month:'long',day:'numeric'});
-    const supSay=[sup.gas?`Gas: about ${sup.gas.loadsLeft} loads left.`:'',sup.detergent?`Detergent: ${sup.detergent.loadsLeft} loads left${sup.detergent.daysLeft!=null?`, about ${Math.max(0,Math.round(sup.detergent.daysLeft))} day${Math.round(sup.detergent.daysLeft)==1?'':'s'}`:''}.`:''].filter(Boolean).join(' ');
-    const cashBy=Object.entries(day.cashByStaff).sort((x,y)=>y[1]-x[1]).map(([n,v])=>`${n} ${sayP(C(v))}`);
-    const doc={shop:cfg().businessName||'Labadabaw',date:t,currency:'PHP',today:day,week,month,outstandingAll:P(ar.total),unpaidJobOrdersAll:ar.list.length,gas:sup.gas,detergent:sup.detergent,
-      speech:{today:`${cfg().businessName||'Labadabaw'}, ${dname}, as of ${at}. `+sumSpeech('Today',day,supSay?' '+supSay:''),
-        week:sumSpeech(`This week, ${fmtDate(wa).replace(/, \d{4}$/,'')} to ${fmtDate(t).replace(/, \d{4}$/,'')}`,week)+` Detergent used: ${galTxt(week.detergentGallons)}.`,
-        month:sumSpeech(`This month so far`,month)+` Detergent used: ${galTxt(month.detergentGallons)}.`,
-        cash:day.cash?`Cash received today: ${sayP(C(day.cash))}.${cashBy.length?' By '+cashBy.join(', ')+'.':''}`:'No cash received today yet.',
-        unpaid:ar.total?`${ar.list.length} job order${ar.list.length==1?' is':'s are'} unpaid, ${sayP(ar.total)} in total.`:'All job orders are paid.',
-        supplies:supSay||'Gas and detergent are not being tracked yet.'}};
+  SUM.busy=true;try{const t=today();const[{ords,pays},sup]=await Promise.all([rangeData(t,t),sumSupplies()]);const z=summarize(ords,pays,t,t);const ar=arStats();
+    const gasPct=sup.gas?Math.round(sup.gas.loadsLeft/sup.gas.capacity*100):null,galLeft=sup.detergent?sup.detergent.gallonsLeft:null;
+    const at=new Date().toLocaleTimeString('en-PH',{hour:'numeric',minute:'2-digit'});
+    const doc={date:t,loads:z.loads,totalSales:P(z.charges),cashOnHand:P(z.methods.Cash||0),totalUnpaid:P(ar.total),detergentGallonsLeft:galLeft,gasTankPercentLeft:gasPct,
+      speech:[`As of ${at}: ${z.loads} load${z.loads==1?'':'s'} today.`,`Total sales ${sayP(z.charges)}.`,`Cash on hand ${sayP(z.methods.Cash||0)}.`,`Total unpaid ${sayP(ar.total)}.`,
+        galLeft==null?'':`Detergent: ${galTxt(galLeft)} left.`,gasPct==null?'':`Gas tank: ${gasPct} percent left.`].filter(Boolean).join(' ')};
     const j=JSON.stringify(doc);if(!force&&j===SUM.lastJson)return;
-    await S.store.set('summary/main',{...doc,updatedAt:nowISO(),updatedBy:me()?.name||'',appVersion:'summary-1'});SUM.lastJson=j;SUM.last=Date.now()}
+    await S.store.set('summary/main',{...doc,updatedAt:nowISO()});SUM.lastJson=j;SUM.last=Date.now()}
   finally{SUM.busy=false}}
 
 /* ----- laundry detergent (owner reports): one gallon washes DET_LOADS loads. Every washed load uses detergent,
@@ -673,7 +654,7 @@ async function detRender(sel,alive,usedLine){const el=$(sel);if(!el)return;const
    <div class="kv"><span>Expected to run out</span><b class="st-${cls}">${left<=0?'Now':dLeft==null?'Not enough data yet':dLeft<1?'Today':`${esc(fmtDate(addDays(today(),Math.floor(dLeft))))} (about ${Math.round(dLeft)} day${Math.round(dLeft)==1?'':'s'})`}</b></div>
    <div class="row" style="margin-top:12px"><button class="btn go" id="detNew">${ic('plus',18)}Add new gallon</button><button class="btn" id="detFix">Correct count</button></div></div></div>`;
   $('#detNew',el).onclick=()=>detAdd(used);$('#detFix',el).onclick=()=>detFix(lv)}
-async function detSave(nd,what,oldv){const nc=JSON.parse(JSON.stringify(cfg()));nc.detergent=nd;nc.updatedAt=nowISO();await S.store.set('config/main',nc);audit(what,'settings/detergent',oldv??null,nd);cur?.update?.()}
+async function detSave(nd,what,oldv){const nc=JSON.parse(JSON.stringify(cfg()));nc.detergent=nd;nc.updatedAt=nowISO();await S.store.set('config/main',nc);audit(what,'settings/detergent',oldv??null,nd);SUM.slow.v=null;sumSoon(true);cur?.update?.()}
 async function detAdd(used){if(!await requireOwner('Add detergent'))return;const d=cfg().detergent;const gal=detGallons(d).map(x=>({...x}));const first=!gal.length;
   const m=modal(`<h2>Add new gallon</h2><p class="mut">Each gallon washes about <b>${DET_LOADS} loads</b>.${first?' Start tracking with what you have now.':' New gallons are used after the ones you already have.'}</p><form id="dnf" class="grid">
    <div><div class="mut small" style="font-weight:600;margin-bottom:6px">How many gallons?</div>${stepper('data-dq',1,'gallons',true)}</div>
@@ -1463,7 +1444,7 @@ function startData(){
   if(S.started)return;S.started=true;
   const load=setTimeout(()=>{if(!S.fresh.config){S.err=navigator.onLine?"Can't reach the database yet. Check the internet connection; the app keeps trying.":'Offline, and this device has no saved copy yet. Connect to the internet once to load the shop.';S.screen='';if(S.config)decide();else root.innerHTML=`<div class="loading">${esc(S.err)}</div>`}},10000);
   const DEN=new Set();const DENMSG='Firebase refused to load some records';
-  const sub=(key,col,o,after,tries=0)=>S.store.watch(col,o,(rows,meta)=>{S[key]=rows;SUM.loaded.add(key);sumSoon();if(DEN.delete(key)&&!DEN.size&&S.err?.startsWith(DENMSG))S.err='';if(!meta?.fromCache||(S._store.kind==='firebase'&&(rows.length||!navigator.onLine))){S.fresh[key]=true;if(key==='configRows'){S.fresh.config=true;clearTimeout(load);if(S.err?.startsWith("Can't reach"))S.err=''}}after?.();schedule()},e=>{console.warn(key,e);if(e?.code==='permission-denied'){if((key==='configRows'||key==='staff')&&!S.config)S.denied=true;else{DEN.add(key);S.err=DENMSG+' ('+[...DEN].join(', ')+'). The Firestore rules may be out of date or still updating — publish the latest firestore.rules from GitHub. The app tries again by itself every 20 seconds.';
+  const sub=(key,col,o,after,tries=0)=>S.store.watch(col,o,(rows,meta)=>{S[key]=rows;SUM.loaded.add(key);if(key==='configRows')SUM.slow.v=null;sumSoon();if(DEN.delete(key)&&!DEN.size&&S.err?.startsWith(DENMSG))S.err='';if(!meta?.fromCache||(S._store.kind==='firebase'&&(rows.length||!navigator.onLine))){S.fresh[key]=true;if(key==='configRows'){S.fresh.config=true;clearTimeout(load);if(S.err?.startsWith("Can't reach"))S.err=''}}after?.();schedule()},e=>{console.warn(key,e);if(e?.code==='permission-denied'){if((key==='configRows'||key==='staff')&&!S.config)S.denied=true;else{DEN.add(key);S.err=DENMSG+' ('+[...DEN].join(', ')+'). The Firestore rules may be out of date or still updating — publish the latest firestore.rules from GitHub. The app tries again by itself every 20 seconds.';
       /* a refused listener is closed by Firebase; after new rules are published (they take up to a minute) open it again */
       if(tries<45)setTimeout(()=>sub(key,col,o,after,tries+1),20000)}}else if(e?.code==='revoked'||e?.code==='unavailable')S.err='Lost the connection to the database. Reload the page to reconnect.';else if(e?.code==='resource_exhausted')S.err='The database is busy. Some lists may be incomplete.';if(key==='configRows'){S.fresh.config=true;clearTimeout(load)}schedule()});
   const fb=S._store.kind==='firebase',cutO=fb?new Date(parseYmd(S.winFrom)).toISOString():'';
