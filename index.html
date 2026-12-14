@@ -182,6 +182,7 @@ tr.dayrow td{background:#eef3fc;font-size:14px;padding:9px 12px;border-top:2px s
 .rp-cash{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.rp-cashbig{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}.rp-cashbig span{font-weight:700}.rp-cashbig b{font-size:30px;font-variant-numeric:tabular-nums}.rp-recv{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.rp-recv .mtag{font-size:13px;padding:3px 10px;background:#f1f4f9}
 .rp-seg{grid-template-columns:repeat(4,1fr)!important}.rp-cust{flex-wrap:nowrap}.rp-cust .f{flex:1;min-width:0}.rp-quick{display:flex;gap:8px;flex-wrap:wrap}
 .rp-by{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:10px}.rp-who{background:#eef7ef;border:1px solid #cfe7d2;border-radius:999px;padding:3px 10px;font-size:14px;font-variant-numeric:tabular-nums}
+.det-bottles{flex-wrap:wrap;justify-content:center}.det-bottles figure{width:92px;flex:0 0 auto}.det-bottles .bottle{width:84px;height:auto;display:block;margin:0 auto}.det-art .bottle{width:110px}.det-used{display:flex;flex-direction:column;background:#eef6ff;border:1px solid #d3e5fb;border-radius:12px;padding:10px 12px;margin:8px 0 10px}.det-used span:first-child{font-weight:700;font-size:14px}.det-used b{font-size:28px;color:#1d63ad;font-variant-numeric:tabular-nums}
 .set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 @media(max-width:1000px){.set-grid{grid-template-columns:1fr}}
 .addbig{display:flex;align-items:center;justify-content:center;gap:14px;width:100%;min-height:96px;border-radius:18px;background:#16a34a;color:#fff;font-size:clamp(24px,3vw,30px);font-weight:800;text-decoration:none;border:0;box-shadow:0 8px 22px #16a34a40;margin-bottom:18px}
@@ -588,6 +589,61 @@ async function internalPanel(kind){const d=today();
     catch(x){$('#inE',m.el).textContent='Could not save: '+fbErr(x);b.disabled=false}}}
 async function internalLoads(fromISO,a,b){const w=fromISO?{where:[['at','>=',fromISO]]}:{where:[['date','>=',a],['date','<=',b]]};const rows=await S.store.query('internal',{...w,limit:1000}).catch(()=>[]);
   return{rows,villa:rows.filter(r=>r.kind==='Villa').reduce((s,r)=>s+(+r.loads||0),0),house:rows.filter(r=>r.kind==='House').reduce((s,r)=>s+(+r.loads||0),0)}}
+
+/* ----- laundry detergent (owner reports): one gallon washes DET_LOADS loads. Every washed load uses detergent,
+   villa/house loads included (extra dryer runs don't). Used = loads already used when tracking (re)started +
+   loads since then; gallons empty in order. Adding gallons drops the empty ones and restarts the count. ----- */
+const DET_LOADS=34;
+const detGallons=d=>d?.gallons||[];
+function bottleSVG(pct,i){const p=Math.max(0,Math.min(1,pct)),k='bt'+i;const top=52,bot=166,lvl=bot-(bot-top)*p;const liq=p<=.12?'#e5484d':p<=.3?'#f5a524':'#2f86d8',liq2=p<=.12?'#b42318':p<=.3?'#c27803':'#1d63ad';
+  const body='M34 40 h52 q14 0 18 14 l6 20 v90 q0 12 -12 12 h-86 q-12 0 -12 -12 v-90 l6 -20 q4 -14 18 -14 z';
+  return`<svg viewBox="0 0 120 190" class="bottle" role="img" aria-label="Detergent gallon ${Math.round(p*100)} percent full"><defs><clipPath id="${k}c"><path d="${body}"/></clipPath><linearGradient id="${k}g" x1="0" x2="1"><stop offset="0" stop-color="${liq2}"/><stop offset=".5" stop-color="${liq}"/><stop offset="1" stop-color="${liq2}"/></linearGradient></defs>
+  <ellipse cx="60" cy="182" rx="50" ry="5" fill="#0d2f6e" opacity=".12"/>
+  <rect x="38" y="24" width="44" height="18" rx="3" fill="#2a6fb5" stroke="#1b1b1b" stroke-width="4"/>
+  <rect x="42" y="6" width="36" height="20" rx="4" fill="#f47b20" stroke="#1b1b1b" stroke-width="4"/><line x1="52" x2="52" y1="10" y2="22" stroke="#1b1b1b" stroke-width="2" opacity=".35"/><line x1="68" x2="68" y1="10" y2="22" stroke="#1b1b1b" stroke-width="2" opacity=".35"/>
+  <path d="${body}" fill="#dcebf8"/>
+  <g clip-path="url(#${k}c)"><rect x="0" y="${lvl}" width="120" height="${bot-lvl+20}" fill="url(#${k}g)"/>${p>0.03?`<path d="M0 ${lvl} q15 -6 30 0 t30 0 t30 0 t30 0 v6 h-120z" fill="#fff" opacity=".3"/>`:''}</g>
+  <path d="${body}" fill="none" stroke="#1b1b1b" stroke-width="4" stroke-linejoin="round"/>
+  <rect x="22" y="80" width="56" height="72" rx="14" fill="#fff" opacity=".55" stroke="#1b1b1b" stroke-width="3"/>
+  <rect x="84" y="62" width="16" height="34" rx="8" fill="#fff" stroke="#1b1b1b" stroke-width="3"/>
+  </svg>`}
+async function detUsed(d){const[{ords},il]=await Promise.all([rangeData(ymd(d.startedAt),today()),internalLoads(d.startedAt)]);
+  const since=ords.filter(o=>active(o)&&String(o.receivedAt)>=d.startedAt).reduce((s,o)=>s+(+o.loads||0),0);return Math.max(0,Math.floor(+d.usedBefore||0)+since+il.villa+il.house)}
+async function detAvg(){const a=addDays(today(),-13),b=today();const[{ords},il]=await Promise.all([rangeData(a,b),internalLoads(null,a,b)]);return(ords.filter(active).reduce((s,o)=>s+(+o.loads||0),0)+il.villa+il.house)/14}
+const galTxt=n=>{const r=Math.round(n*10)/10;return(r%1?r.toFixed(1):String(r))+' gallon'+(r===1?'':'s')};
+async function detCard(t,a,b,ordLoads){const el=$('#detC');if(!el)return;const d=cfg().detergent;const gal=detGallons(d);
+  const il=await internalLoads(null,a,b);if(t!==RP.tok)return;const pl=ordLoads+il.villa+il.house;
+  const per=RP.period==='day'?(a===today()?'today':'this day'):RP.period==='week'?'this week':RP.period==='month'?'this month':'in these dates';
+  const usedLine=`<div class="det-used"><span>Detergent used ${per}</span><b>${galTxt(pl/DET_LOADS)}</b><span class="mut small">${pl} load${pl==1?'':'s'}${il.villa+il.house?` (incl. ${il.villa+il.house} villa/house)`:''} ÷ ${DET_LOADS} loads a gallon</span></div>`;
+  if(!gal.length){el.innerHTML=`<div class="gas"><div class="gas-art det-art">${bottleSVG(1,0)}</div><div class="gas-info"><h2>Laundry detergent</h2>${usedLine}<p class="mut">Track the detergent gallons: each gallon washes about ${DET_LOADS} loads. Add the gallons you have and the app counts down as loads come in.</p><button class="btn go" id="detNew">${ic('plus',18)}Add new gallon</button></div></div>`;$('#detNew').onclick=()=>detAdd();return}
+  const[used,avg]=await Promise.all([detUsed(d),detAvg()]);if(t!==RP.tok)return;
+  const lv=tankLevels(gal,used);const left=lv.reduce((s,x)=>s+x.left,0),cap=lv.reduce((s,x)=>s+x.cap,0),full=lv.filter(x=>x.left>=x.cap).length,inUse=lv.findIndex(x=>x.left>0);
+  const dLeft=avg>0?left/avg:null,pct=cap?left/cap:0,cls=left<=0?'bad':left<=DET_LOADS*.3?'warn':'ok';const shown=lv.slice(0,6);
+  el.innerHTML=`<div class="gas"><div class="gas-tanks det-bottles">${shown.map((x,i)=>`<figure data-left="${x.left}">${bottleSVG(x.pct,i)}<figcaption><b>${x.left}</b>/${x.cap}<br><span class="${x.left<=0?'st-bad':'mut'}">${x.left<=0?'empty':i===inUse?'in use':'unopened'}</span></figcaption></figure>`).join('')}${lv.length>6?`<figure class="slot"><div>+${lv.length-6} more</div></figure>`:''}</div>
+   <div class="gas-info"><div class="ch"><h2>Laundry detergent</h2><span class="pill ${left<=0?'up':cls==='warn'?'pp':'pd'}">${left<=0?'Empty':cls==='warn'?'Running low':'OK'}</span></div>${usedLine}
+   <div class="kv"><span>Gallon in use</span><b>${inUse<0?'None left':`${lv[inUse].left} of ${lv[inUse].cap} loads left`}</b></div>
+   <div class="kv"><span>On hand</span><b>${left} loads · ${galTxt(left/DET_LOADS)}${full?` (${full} unopened)`:''}</b></div>
+   <div class="kv"><span>Average use</span><b>${avg.toFixed(1)} loads a day <span class="mut small">(last 14 days)</span></b></div>
+   <div class="kv"><span>Expected to run out</span><b class="st-${cls}">${left<=0?'Now':dLeft==null?'Not enough data yet':dLeft<1?'Today':`${esc(fmtDate(addDays(today(),Math.floor(dLeft))))} (about ${Math.round(dLeft)} day${Math.round(dLeft)==1?'':'s'})`}</b></div>
+   <div class="row" style="margin-top:12px"><button class="btn go" id="detNew">${ic('plus',18)}Add new gallon</button><button class="btn" id="detFix">Correct count</button></div></div></div>`;
+  $('#detNew').onclick=()=>detAdd(used);$('#detFix').onclick=()=>detFix(lv)}
+async function detSave(nd,what,oldv){const nc=JSON.parse(JSON.stringify(cfg()));nc.detergent=nd;nc.updatedAt=nowISO();await S.store.set('config/main',nc);audit(what,'settings/detergent',oldv??null,nd);V.reports.update()}
+async function detAdd(used){if(!await requireOwner('Add detergent'))return;const d=cfg().detergent;const gal=detGallons(d).map(x=>({...x}));const first=!gal.length;
+  const m=modal(`<h2>Add new gallon</h2><p class="mut">Each gallon washes about <b>${DET_LOADS} loads</b>.${first?' Start tracking with what you have now.':' New gallons are used after the ones you already have.'}</p><form id="dnf" class="grid">
+   <div><div class="mut small" style="font-weight:600;margin-bottom:6px">How many gallons?</div>${stepper('data-dq',1,'gallons',true)}</div>
+   ${first?`<label class="f">Loads already used from the first one (optional)<input id="dnU" type="number" min="0" max="${DET_LOADS-1}" step="1" inputmode="numeric" placeholder="0"></label>`:''}<p class="err" id="dnE"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button class="btn go">Add</button></div></form>`);
+  $$('[data-dq][data-step]',m.el).forEach(b=>b.onclick=()=>{const i=$('[data-dq][data-val]',m.el);i.value=Math.max(1,Math.min(20,(+i.value||0)+(+b.dataset.step)))});
+  $('#dnf',m.el).onsubmit=async e=>{e.preventDefault();const E=$('#dnE',m.el);const n=Math.floor(+$('[data-dq][data-val]',m.el).value||0);if(n<1||n>20){E.textContent='Enter 1 to 20 gallons.';return}
+    const now=nowISO();const add=Array.from({length:n},()=>({capacity:DET_LOADS,addedAt:now}));let nd;
+    if(first){const ub=Math.max(0,Math.floor(+$('#dnU',m.el).value||0));if(ub>=DET_LOADS){E.textContent=`Must be less than ${DET_LOADS}.`;return}nd={startedAt:now,usedBefore:ub,gallons:add}}
+    else{/* drop empty gallons, restart the count from now with what's used of the rest */const lv=tankLevels(gal,used);const keep=gal.filter((_,i)=>lv[i].left>0);const usedKeep=lv.filter(x=>x.left>0).reduce((s,x)=>s+x.used,0);
+      nd={startedAt:now,usedBefore:usedKeep,gallons:[...keep,...add]}}
+    try{await detSave(nd,first?'Detergent tracking started':'Detergent gallons added',first?null:d);m.close();toast(`Added ${n} gallon${n==1?'':'s'}`,'good')}catch(x){E.textContent='Could not save: '+fbErr(x)}}}
+async function detFix(lv){if(!await requireOwner('Correct the detergent count'))return;const inUse=lv.find(x=>x.left>0);const unopened=lv.filter(x=>x.left>=x.cap).length-(inUse&&inUse.left>=inUse.cap?1:0);
+  const m=modal(`<h2>Correct detergent count</h2><p class="mut">Check the shelf and type what's really there. The count restarts from now.</p><form id="dff" class="grid"><label class="f">Loads left in the open gallon<input id="dfL" type="number" min="0" max="${DET_LOADS}" step="1" inputmode="numeric" value="${inUse?inUse.left:0}"></label><label class="f">Unopened gallons<input id="dfN" type="number" min="0" max="50" step="1" inputmode="numeric" value="${Math.max(0,unopened)}"></label><p class="err" id="dfE"></p><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button class="btn go">Save</button></div></form>`);
+  $('#dff',m.el).onsubmit=async e=>{e.preventDefault();const E=$('#dfE',m.el);const L=Math.floor(+$('#dfL',m.el).value),N=Math.floor(+$('#dfN',m.el).value);if(!(L>=0&&L<=DET_LOADS)){E.textContent=`Loads left must be 0 to ${DET_LOADS}.`;return}if(!(N>=0&&N<=50)){E.textContent='Unopened gallons must be 0 to 50.';return}
+    const now=nowISO();const gal=[...(L>0?[{capacity:DET_LOADS,addedAt:now}]:[]),...Array.from({length:N},()=>({capacity:DET_LOADS,addedAt:now}))];
+    try{await detSave({startedAt:now,usedBefore:L>0?DET_LOADS-L:0,gallons:gal},'Detergent count corrected',cfg().detergent);m.close();toast('Detergent count saved','good')}catch(x){E.textContent='Could not save: '+fbErr(x)}}}
 
 /* ----- gas tank (owner dashboard): one tank lasts GAS capacity uses; each load and each extra dryer run uses one ----- */
 const gasUses=o=>active(o)?(+o.loads||0)+dryCount(o):0;
@@ -1107,6 +1163,7 @@ V.reports={title:'Reports',owner:true,mount(el){
    <div class="row rp-cust" id="rpCu" hidden><label class="f">From<input type="date" id="rpF"></label><label class="f">To<input type="date" id="rpT"></label></div>
    <div class="rp-quick" id="rpQ" hidden><button class="btn sm" data-q="7">Last 7 days</button><button class="btn sm" data-q="14">Last 14 days</button><button class="btn sm" data-q="30">Last 30 days</button></div><h2 id="rpH"></h2></div>
   <div class="card rp-tot" id="rpTot"></div>
+  <div class="card" style="margin-top:14px" id="detC"></div>
   <div class="card" style="margin-top:14px"><div class="ch"><h2>Sales</h2><span class="mut small" id="rpOC"></span></div><div id="rpList"></div></div>
   <div class="card" style="margin-top:14px" id="rpCloseC"><h2>Daily closing</h2><div id="rpC"></div></div>
   <details class="card rp-more" style="margin-top:14px"><summary><b>More details</b> <span class="mut small">charges breakdown, money collected, products sold, export</span></summary>
@@ -1145,6 +1202,7 @@ V.reports={title:'Reports',owner:true,mount(el){
   const it=new Map();const add=(k,q,c)=>{const e=it.get(k)||{q:0,c:0};e.q+=q;e.c+=c;it.set(k,e)};
   for(const o of act){add('Laundry loads',+o.loads||0,C(o.standardSubtotal));for(const s of o.services||[])add(svcLabel({...s,qty:1}).replace(/ ×\d+$/,''),s.qty??1,C(svcAmt(s)));for(const i of o.additionalItems||[])add(i.name,+i.qty||0,C(i.subtotal))}
   const rows=[...it.entries()].sort((x,y)=>y[1].c-x[1].c);$('#rpProd').innerHTML=rows.map(([k,e])=>`<tr><td>${esc(k)}</td><td class="num">${e.q}</td><td class="num">${pesoC(e.c)}</td></tr>`).join('')||emptyRow(3,'Nothing sold in this period.');
+  detCard(t,a,b,z.loads).catch(x=>console.warn('detergent',x));
   internalLoads(null,a,b).then(il=>{if(t!==RP.tok||!$('#rpInt'))return;if(il.villa||il.house)$('#rpInt').innerHTML=`<p class="mut small" style="margin:10px 0 0">Also washed (no charge, not in sales): Villa loads (no charge) ${il.villa} · House loads (no charge) ${il.house}</p>`});
   $('#rpCloseC').hidden=RP.period!=='day';
   if(RP.period==='day'){const cl=S.closings.find(c=>c._id===a);$('#rpC').innerHTML=(cl?`<p><span class="pill pd">Closed</span> by <b>${esc(cl.closedBy)}</b> on ${esc(fmtDT(cl.closedAt))}</p>${kv('Saved total charges',peso(cl.totalCharges))}${kv('Saved total collections',peso(cl.totalCollections))}${kv('Saved outstanding receivables',peso(cl.outstandingReceivables))}${(C(cl.totalCharges)!==z.charges||C(cl.totalCollections)!==z.coll)?`<p class="hint warn">Records for this day changed after closing (now ${pesoC(z.charges)} charges, ${pesoC(z.coll)} collections). Re-close to update the snapshot.</p>`:''}`:`<p class="mut">This day hasn't been closed yet.</p>`)+`<button class="btn ${cl?'':'pri'}" id="rpClose">${cl?'Close again with latest figures':'Close day'}</button>`;
