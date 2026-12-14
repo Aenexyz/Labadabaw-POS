@@ -179,6 +179,9 @@ tr.dayrow td{background:#eef3fc;font-size:14px;padding:9px 12px;border-top:2px s
 .m-maribank{background:#ffe9d2!important;border-color:#f8bf86!important;color:#8a4700!important}.m-maribank.on{background:#ffd3a6!important;border-color:#e98a2e!important;box-shadow:inset 0 0 0 2px #e98a2e}
 .m-bpi{background:#fde3e3!important;border-color:#f4b0b0!important;color:#9b1c1c!important}.m-bpi.on{background:#f9c4c4!important;border-color:#d64545!important;box-shadow:inset 0 0 0 2px #d64545}
 .mtag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid transparent}
+.rp-cash{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.rp-cashbig{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}.rp-cashbig span{font-weight:700}.rp-cashbig b{font-size:30px;font-variant-numeric:tabular-nums}.rp-recv{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.rp-recv .mtag{font-size:13px;padding:3px 10px;background:#f1f4f9}
+.rp-seg{grid-template-columns:repeat(4,1fr)!important}.rp-cust{flex-wrap:nowrap}.rp-cust .f{flex:1;min-width:0}.rp-quick{display:flex;gap:8px;flex-wrap:wrap}
+.rp-by{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:10px}.rp-who{background:#eef7ef;border:1px solid #cfe7d2;border-radius:999px;padding:3px 10px;font-size:14px;font-variant-numeric:tabular-nums}
 .set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 @media(max-width:1000px){.set-grid{grid-template-columns:1fr}}
 .addbig{display:flex;align-items:center;justify-content:center;gap:14px;width:100%;min-height:96px;border-radius:18px;background:#16a34a;color:#fff;font-size:clamp(24px,3vw,30px);font-weight:800;text-decoration:none;border:0;box-shadow:0 8px 22px #16a34a40;margin-bottom:18px}
@@ -364,7 +367,12 @@ const activeProducts=()=>S.products.filter(p=>p.isActive!==false).sort((a,b)=>St
 const activeStaff=()=>S.staff.filter(s=>s.isActive!==false).sort((a,b)=>String(a.staffName).localeCompare(b.staffName));
 const cfg=()=>S.config||{};
 const svcList=()=>(cfg().services||[]).filter(s=>s.active!==false);
-const numUsed=(n,except)=>orders().find(o=>o.numberKey===numKey(n)&&o.orderId!==except);
+const numUsed=(n,except)=>orders().find(o=>o.numberKey===numKey(n)&&o.orderId!==except&&o.status!=='Void');
+/* A removed job order gives its laundry number back: its record moves to orders/void_<orderId> (kept for
+   history, reports and the audit log), so the number can be used again. */
+async function moveVoidAway(o,key){const fresh=await S.store.get('orders/'+key);if(!fresh||fresh.status!=='Void')return false;const vid='void_'+String(fresh.orderId||o?.orderId||uid('x')).replace(/[^A-Za-z0-9_-]/g,'');
+  const{_id,...d}=fresh;await S.store.set('orders/'+vid,{...d,numberKey:vid,freedNumberKey:key});await S.store.del('orders/'+key);return true}
+async function createOrderDoc(key,doc){let r=await S.store.createUnique('orders/'+key,doc);if(r==='dup'&&await moveVoidAway(null,key).catch(()=>false))r=await S.store.createUnique('orders/'+key,doc);return r}
 
 /* ---------- session: staff + owner ---------- */
 let ME=null;try{ME=JSON.parse(ls.get('lt_staff'))}catch{}
@@ -762,7 +770,7 @@ async function saveOrder(again){
     const dry=c.sv.find(s=>s.id==='dryer');const ps=payState(c.totalAmount,0);
     const o={orderId:uid('ord'),laundryNumber:n,numberKey:key,customerId:customerId||null,customerNameSnapshot:name,customerType:cu?(cu.customerType||'Regular'):'Walk-in',contactNumber:cu?.contactNumber||'',address:cu?.address||'',loads:+NF.loads||0,pricePerLoad:cfg().pricePerLoad,standardSubtotal:c.standardSubtotal,
       additionalDryer:!!dry,dryerCount:dry?dry.qty:0,dryerUnitPrice:dry?dry.price:0,additionalDryerPrice:c.dryerTotal,services:c.sv,otherServicesTotal:c.otherServicesTotal,additionalItems:c.items,itemsTotal:c.itemsTotal,totalAmount:c.totalAmount,totalPaid:0,...ps,open:C(ps.remainingBalance)>0,status:'Active',delivered:past&&NF.pastDelivered,...(past&&NF.pastDelivered?{deliveredAt:now,deliveredDate:NF.date,deliveredBy:me().name}:{}),remarks:NF.remarks.trim(),receivedAt:now,receivedDate:past?NF.date:ymd(now),createdBy:me().name,createdById:me().id,updatedAt:nowISO(),...(past?{backdated:true,enteredAt:nowISO()}:{})};
-    const r=await S.store.createUnique('orders/'+key,o);
+    const r=await createOrderDoc(key,o);
     if(r==='dup'){const ex=await S.store.get('orders/'+key);dupDialog(n,ex);return}
     if(r==='busy'){err.textContent='Another device is saving this same number right now. Check the records, then try again.';return}
     adjustStock(o.additionalItems,-1);
@@ -857,11 +865,11 @@ async function editOrder(orderId){
 async function removeOrder(orderId){
   if(!await requireOwner('Remove a job order'))return;
   const o=await findOrder(orderId);if(!o||o.status==='Void')return;const pays=(await paysFor(orderId)).filter(p=>!p.voided);const paid=pays.reduce((s,p)=>s+C(p.amount),0);
-  const why=await ask(`Remove job order ${o.laundryNumber}?`,`${esc(custName(o))} · ${esc(peso(o.totalAmount))}. It disappears from the job orders, receivables and today's totals.${paid?` Its ${pays.length} payment${pays.length>1?'s':''} (${esc(pesoC(paid))}) will also be cancelled and taken out of collections.`:''} It stays in All Records and the audit log, marked Removed.`,{ok:'Remove order',danger:true,input:'Reason (e.g. entered by mistake)'});if(!why)return;
+  const why=await ask(`Remove job order ${o.laundryNumber}?`,`${esc(custName(o))} · ${esc(peso(o.totalAmount))}. It disappears from the job orders, receivables and today's totals.${paid?` Its ${pays.length} payment${pays.length>1?'s':''} (${esc(pesoC(paid))}) will also be cancelled and taken out of collections.`:''} It stays in All Records and the audit log, marked Removed, and number ${esc(o.laundryNumber)} becomes free to use again.`,{ok:'Remove order',danger:true,input:'Reason (e.g. entered by mistake)'});if(!why)return;
   try{for(const p of pays)await S.store.update('payments/'+p._id,{voided:true,voidReason:'Order removed: '+why,voidedBy:me().name,voidedAt:nowISO()});
     await S.store.update('orders/'+o._id,{status:'Void',open:false,totalPaid:0,remainingBalance:o.totalAmount,paymentStatus:'Unpaid',voidReason:why,voidedBy:me().name,voidedAt:nowISO(),updatedAt:nowISO()});
-    adjustStock(o.additionalItems,+1);
-    audit('Job order removed','laundryOrders/'+o.laundryNumber,{status:o.status,totalPaid:o.totalPaid},{status:'Void',reason:why,paymentsCancelled:P(paid)});toast(o.laundryNumber+' removed')}
+    adjustStock(o.additionalItems,+1);let freed=false;try{freed=await moveVoidAway(o,o._id)}catch(x){console.warn('free number',x)}
+    audit('Job order removed','laundryOrders/'+o.laundryNumber,{status:o.status,totalPaid:o.totalPaid},{status:'Void',reason:why,paymentsCancelled:P(paid),numberFreed:freed});toast(o.laundryNumber+' removed'+(freed?' · number '+o.laundryNumber+' can be used again':''))}
   catch(e){toast('Could not remove: '+fbErr(e),'bad')}
 }
 const svcLabel=s=>(s.id==='dryer'?'Additional dryer':s.name)+((s.qty??1)>1?' ×'+s.qty:'');
@@ -875,7 +883,7 @@ async function changeNumber(orderId){
     const key=numKey(n);const btn=$('#cnS',m.el);btn.disabled=true;
     try{if(key===o.numberKey){await S.store.update('orders/'+o._id,{laundryNumber:n,updatedAt:nowISO()})}
       else{const ex=numUsed(n,o.orderId);if(ex){e.textContent=`${n} is already used by ${custName(ex)}'s order (${fmtDate(ex.receivedDate)}).`;btn.disabled=false;return}
-        const fresh=await S.store.get('orders/'+o._id);const r=await S.store.createUnique('orders/'+key,{...(fresh||o),laundryNumber:n,numberKey:key,previousNumbers:[...((fresh||o).previousNumbers||[]),o.laundryNumber],updatedAt:nowISO()});
+        const fresh=await S.store.get('orders/'+o._id);const r=await createOrderDoc(key,{...(fresh||o),laundryNumber:n,numberKey:key,previousNumbers:[...((fresh||o).previousNumbers||[]),o.laundryNumber],updatedAt:nowISO()});
         if(r==='dup'){e.textContent=n+' is already used by another job order.';btn.disabled=false;return}if(r==='busy'){e.textContent='Another device is saving that number right now. Try again shortly.';btn.disabled=false;return}
         await S.store.del('orders/'+o._id)}
       audit('Laundry number changed','laundryOrders/'+n,{laundryNumber:o.laundryNumber},{laundryNumber:n});m.close();toast(`Number changed: ${o.laundryNumber} → ${n}`,'good');setTimeout(()=>openOrder(orderId),300)}
@@ -1089,13 +1097,15 @@ async function openCustomer(cid){const c=S.customers.find(x=>x._id===cid);if(!c)
   $('#cuE',m.el)&&($('#cuE',m.el).onclick=()=>{m.close();custForm(c)});$$('[data-p]',m.el).forEach(b=>b.onclick=e=>{e.stopPropagation();m.close();openPay(b.dataset.p)});$$('[data-oid]',m.el).forEach(r=>r.onclick=e=>{if(e.target.closest('button'))return;m.close();openOrder(r.dataset.oid)})}
 
 /* ----- reports & closing ----- */
-const RP={period:'day',date:today(),tok:0,last:null};
-function rangeOf(){const d=parseYmd(RP.date);if(RP.period==='week'){const k=(d.getDay()+6)%7;const a=addDays(RP.date,-k);return[a,addDays(a,6)]}if(RP.period==='month'){const a=ymd(new Date(d.getFullYear(),d.getMonth(),1));return[a,ymd(new Date(d.getFullYear(),d.getMonth()+1,0))]}return[RP.date,RP.date]}
+const RP={period:'day',date:today(),from:addDays(today(),-6),to:today(),tok:0,last:null};
+function rangeOf(){if(RP.period==='custom'){let a=RP.from||today(),b=RP.to||a;if(a>b)[a,b]=[b,a];return[a,b]}const d=parseYmd(RP.date);if(RP.period==='week'){const k=(d.getDay()+6)%7;const a=addDays(RP.date,-k);return[a,addDays(a,6)]}if(RP.period==='month'){const a=ymd(new Date(d.getFullYear(),d.getMonth(),1));return[a,ymd(new Date(d.getFullYear(),d.getMonth()+1,0))]}return[RP.date,RP.date]}
 function rpShift(n){const d=parseYmd(RP.date);RP.date=RP.period==='day'?addDays(RP.date,n):RP.period==='week'?addDays(RP.date,7*n):ymd(new Date(d.getFullYear(),d.getMonth()+n,1));$('#rpD').value=RP.date;V.reports.update()}
 const dayLong=d=>parseYmd(d).toLocaleDateString('en-PH',{weekday:'long',month:'short',day:'numeric'});
 V.reports={title:'Reports',owner:true,mount(el){
-  el.innerHTML=`<div class="card rp-top"><div class="seg rp-seg" id="rpP"><button data-v="day">Daily</button><button data-v="week">Weekly</button><button data-v="month">Monthly</button></div>
-   <div class="row rp-nav"><button class="btn" id="rpPrev" aria-label="Previous">‹</button><input type="date" id="rpD" aria-label="Date"><button class="btn" id="rpNext" aria-label="Next">›</button></div><h2 id="rpH"></h2></div>
+  el.innerHTML=`<div class="card rp-top"><div class="seg rp-seg" id="rpP"><button data-v="day">Daily</button><button data-v="week">Weekly</button><button data-v="month">Monthly</button><button data-v="custom">Dates</button></div>
+   <div class="row rp-nav"><button class="btn" id="rpPrev" aria-label="Previous">‹</button><input type="date" id="rpD" aria-label="Date"><button class="btn" id="rpNext" aria-label="Next">›</button></div>
+   <div class="row rp-cust" id="rpCu" hidden><label class="f">From<input type="date" id="rpF"></label><label class="f">To<input type="date" id="rpT"></label></div>
+   <div class="rp-quick" id="rpQ" hidden><button class="btn sm" data-q="7">Last 7 days</button><button class="btn sm" data-q="14">Last 14 days</button><button class="btn sm" data-q="30">Last 30 days</button></div><h2 id="rpH"></h2></div>
   <div class="card rp-tot" id="rpTot"></div>
   <div class="card" style="margin-top:14px"><div class="ch"><h2>Sales</h2><span class="mut small" id="rpOC"></span></div><div id="rpList"></div></div>
   <div class="card" style="margin-top:14px" id="rpCloseC"><h2>Daily closing</h2><div id="rpC"></div></div>
@@ -1103,18 +1113,23 @@ V.reports={title:'Reports',owner:true,mount(el){
    <div class="g2" style="margin-top:12px"><div><h3 class="sec">Charges</h3><div id="rpL"></div></div><div><h3 class="sec">Money collected (by payment date)</h3><div id="rpPm"></div></div></div>
    <h3 class="sec">Products and services sold</h3><div class="scroll"><table class="t"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Sales</th></tr></thead><tbody id="rpProd"></tbody></table></div>
    <div class="row" style="margin-top:12px"><button class="btn" id="rpCsvO">Orders CSV</button><button class="btn" id="rpCsvP">Payments CSV</button><button class="btn" id="rpCsvS">Summary CSV</button><button class="btn" id="rpPrint">${ic('receipt',18)}Printable report</button></div></details>`;
-  $('#rpD',el).value=RP.date;$('#rpD',el).onchange=e=>{RP.date=e.target.value||today();V.reports.update()};
+  $('#rpD',el).value=RP.date;$('#rpF',el).value=RP.from;$('#rpT',el).value=RP.to;$('#rpF',el).max=$('#rpT',el).max=today();
+  $('#rpF',el).onchange=e=>{RP.from=e.target.value||RP.from;V.reports.update()};$('#rpT',el).onchange=e=>{RP.to=e.target.value||RP.to;V.reports.update()};
+  $$('#rpQ [data-q]',el).forEach(b=>b.onclick=()=>{RP.to=today();RP.from=addDays(today(),1-(+b.dataset.q));$('#rpF').value=RP.from;$('#rpT').value=RP.to;V.reports.update()});$('#rpD',el).onchange=e=>{RP.date=e.target.value||today();V.reports.update()};
   $$('#rpP button',el).forEach(b=>b.onclick=()=>{RP.period=b.dataset.v;V.reports.update()});$('#rpPrev',el).onclick=()=>rpShift(-1);$('#rpNext',el).onclick=()=>rpShift(1);
   const nm=()=>{const[a,b]=rangeOf();return a===b?a:a+'_to_'+b};
   $('#rpCsvO',el).onclick=()=>RP.last&&saveFile(`orders-${nm()}.csv`,ordersCSV(RP.last.ords.sort((a,b)=>String(a.receivedAt).localeCompare(b.receivedAt))));
   $('#rpCsvP',el).onclick=()=>RP.last&&saveFile(`payments-${nm()}.csv`,paymentsCSV(RP.last.pays.sort((a,b)=>String(a.paidAt).localeCompare(b.paidAt))));
   $('#rpCsvS',el).onclick=()=>RP.last&&saveFile(`summary-${nm()}.csv`,toCSV([['Metric','Value'],...summaryRows(RP.last)]));
   $('#rpPrint',el).onclick=()=>RP.last&&openReport(RP.last)},
- async update(){const[a,b]=rangeOf();const t=++RP.tok;$$('#rpP button').forEach(x=>x.classList.toggle('on',x.dataset.v===RP.period));$('#rpNext').disabled=b>=today();
+ async update(){const[a,b]=rangeOf();const t=++RP.tok;$$('#rpP button').forEach(x=>x.classList.toggle('on',x.dataset.v===RP.period));$('#rpNext').disabled=b>=today();const cu=RP.period==='custom';$('.rp-nav').hidden=cu;$('#rpCu').hidden=$('#rpQ').hidden=!cu;
   const{ords,pays}=await rangeData(a,b);if(t!==RP.tok||cur!==V.reports)return;const z=summarize(ords,pays,a,b),ar=arStats();RP.last={a,b,z,ar,ords,pays};
-  $('#rpH').textContent=RP.period==='day'?(a===today()?'Today · ':a===addDays(today(),-1)?'Yesterday · ':'')+dayLong(a)+', '+parseYmd(a).getFullYear():RP.period==='week'?'Week of '+fmtDate(a)+' – '+fmtDate(b):parseYmd(a).toLocaleDateString('en-PH',{month:'long',year:'numeric'});
+  $('#rpH').textContent=RP.period==='day'?(a===today()?'Today · ':a===addDays(today(),-1)?'Yesterday · ':'')+dayLong(a)+', '+parseYmd(a).getFullYear():RP.period==='week'?'Week of '+fmtDate(a)+' – '+fmtDate(b):cu?(a===b?dayLong(a)+', '+parseYmd(a).getFullYear():fmtDate(a)+' – '+fmtDate(b)+' · '+(Math.round((parseYmd(b)-parseYmd(a))/864e5)+1)+' days'):parseYmd(a).toLocaleDateString('en-PH',{month:'long',year:'numeric'});
   const act=ords.filter(active);const paid=act.reduce((s,o)=>s+C(o.totalPaid),0);
-  $('#rpTot').innerHTML=`<div class="rp-big"><span>Total sales</span><b>${pesoC(z.charges)}</b></div><div class="rp-tiles">${kpi('Paid',pesoC(paid),'','g')}${kpi('Unpaid',pesoC(z.unpaid),'',z.unpaid?'r':'')}${kpi('Loads',z.loads)}${kpi('Job orders',z.orders)}</div><div id="rpInt"></div>`;
+  const cbm=new Map();for(const p of pays)if(!p.voided&&p.paymentMethod==='Cash'){const n=p.recordedBy||'Unknown';cbm.set(n,(cbm.get(n)||0)+C(p.amount))}const cashBy=[...cbm.entries()].sort((x,y)=>y[1]-x[1]);
+  const recv=m=>z.methods[m]||0,other=Object.keys(z.methods).filter(m=>!METHODS.includes(m)&&z.methods[m]);const when=RP.period==='day'?(a===today()?'today':'this day'):'in this period';
+  $('#rpTot').innerHTML=`<div class="rp-big"><span>Total sales</span><b>${pesoC(z.charges)}</b></div><div class="rp-tiles">${kpi('Paid',pesoC(paid),'','g')}${kpi('Unpaid',pesoC(z.unpaid),'',z.unpaid?'r':'')}${kpi('Loads',z.loads)}${kpi('Job orders',z.orders)}</div>
+   <div class="rp-cash"><div class="rp-cashbig"><span>Cash received ${when}</span><b>${pesoC(recv('Cash'))}</b></div><div class="rp-recv"><span class="mtag m-maribank">MariBank ${pesoC(recv('MariBank'))}</span><span class="mtag m-bpi">BPI ${pesoC(recv('BPI'))}</span>${other.map(m=>`<span class="mtag">${esc(m)} ${pesoC(z.methods[m])}</span>`).join('')}<span class="mut small">All money received: <b>${pesoC(z.coll)}</b></span></div><div class="rp-by">${cashBy.length?`<span class="mut small">Cash received by:</span>${cashBy.map(([n,v])=>`<span class="rp-who"><b>${esc(n)}</b> ${pesoC(v)}</span>`).join('')}`:''}</div><p class="mut small" style="margin:6px 0 0">Counted by the day the payment was made, including payments for older job orders.</p></div><div id="rpInt"></div>`;
   /* itemized sales, grouped per day */
   const byDay=new Map();for(const o of act.slice().sort((x,y)=>String(x.receivedAt).localeCompare(y.receivedAt))){if(!byDay.has(o.receivedDate))byDay.set(o.receivedDate,[]);byDay.get(o.receivedDate).push(o)}
   const line=o=>{const ex=[dryCount(o)?'dryer ×'+dryCount(o):'',...(o.services||[]).filter(s=>s.id!=='dryer').map(s=>svcLabel(s)),...(o.additionalItems||[]).map(i=>i.name+' ×'+i.qty)].filter(Boolean);const bal=C(o.remainingBalance),pd=C(o.totalPaid);
@@ -1122,7 +1137,7 @@ V.reports={title:'Reports',owner:true,mount(el){
     return`<div class="mini rp-li" data-oid="${esc(o.orderId)}" role="button" tabindex="0"><span class="lno">${esc(o.laundryNumber)}</span><div class="grow"><div class="nm">${esc(custName(o))}</div><div class="sb">${o.loads} load${o.loads==1?'':'s'}${ex.length?' · <span class="rp-prod">'+ex.map(esc).join(', ')+'</span>':''}</div></div><div class="num"><b>${peso(o.totalAmount)}</b><div class="small">${pay}</div></div></div>`};
   const head=(d,l)=>{const s=l.reduce((x,o)=>x+C(o.totalAmount),0),u=l.reduce((x,o)=>x+C(o.remainingBalance),0),ld=l.reduce((x,o)=>x+(+o.loads||0),0);return`<div class="rp-day"><b>${esc(dayLong(d))}</b><span>${l.length} job order${l.length==1?'':'s'} · ${ld} load${ld==1?'':'s'} · <b>${pesoC(s)}</b>${u?` · <span style="color:var(--red)">${pesoC(u)} unpaid</span>`:''}</span></div>`};
   const rm=ords.length-act.length;$('#rpOC').textContent=`${act.length} job order${act.length==1?'':'s'}${rm?` · ${rm} removed not counted`:''}`;
-  $('#rpList').innerHTML=act.length?(RP.period==='day'?[...byDay.values()][0].map(line).join(''):[...byDay.entries()].map(([d,l])=>`<div class="rp-grp">${head(d,l)}${l.map(line).join('')}</div>`).join('')):`<div class="empty">No sales ${RP.period==='day'?'on this day':RP.period==='week'?'this week':'this month'}.</div>`;bindOpen($('#rpList'));
+  $('#rpList').innerHTML=act.length?(RP.period==='day'?[...byDay.values()][0].map(line).join(''):[...byDay.entries()].map(([d,l])=>`<div class="rp-grp">${head(d,l)}${l.map(line).join('')}</div>`).join('')):`<div class="empty">No sales ${RP.period==='day'?'on this day':RP.period==='week'?'this week':RP.period==='month'?'this month':'on these dates'}.</div>`;bindOpen($('#rpList'));
   /* more details */
   const kv=(l,v,c='')=>`<div class="kv ${c}"><span>${l}</span><b>${v}</b></div>`;const pr=RP.period==='day'?"this day's":"this period's";
   $('#rpL').innerHTML=kv('Job orders',z.orders+(z.voided?` <span class="mut small">(+${z.voided} removed)</span>`:''))+kv('Loads',z.loads)+kv('Laundry (per load)',pesoC(z.std))+kv('Additional dryer',pesoC(z.dry))+(z.oth?kv('Other services',pesoC(z.oth)):'')+kv('Products',pesoC(z.items))+kv('Total charges',pesoC(z.charges),'tot');
@@ -1260,7 +1275,6 @@ async function pastCustomer(name,at){if(!name)return{id:null,name:'Walk-in custo
   const id=uid('cus');const c={customerId:id,name,contactNumber:'',address:'',customerType:'Regular',createdAt:at,createdBy:me().name};await S.store.set('customers/'+id,c);S.customers.push({...c,_id:id});audit('Customer created','customers/'+id,null,c);return{id,name,type:'Regular',cu:c}}
 async function pastPay(o,amount,iso,date,remarks){const pid=uid('pay');await S.store.set('payments/'+pid,{paymentId:pid,orderId:o.orderId,laundryNumber:o.laundryNumber,customerId:o.customerId||null,customerName:custName(o),amount:P(amount),paymentMethod:PD.method,referenceNumber:'',paidAt:iso,paidDate:date,orderReceivedDate:o.receivedDate,recordedBy:me().name,recordedById:me().id,recordedAt:nowISO(),remarks,voided:false})}
 async function pastSave(){const E=$('#pdE'),S_=$('#pdS'),btn=$('#pdSave');E.textContent='';const d=PD.date;const errs=[],todo=[];const keys=new Map();
-  for(const o of PD.rows)if(o.status==='Void')keys.set(o.numberKey,'removed order '+o.laundryNumber);
   for(const tr of $$('#pdB tr[data-oid],#pdB tr[data-new]')){tr.classList.remove('bad');const o=PD.rows.find(x=>x.orderId===tr.dataset.oid);const v=pdVals(tr);
     if(!o&&!Object.values(v).some(Boolean))continue;if(o&&!pastChanged(tr,o)){keys.set(numKey(o.laundryNumber),'no. '+o.laundryNumber);continue}
     const bad=m=>{errs.push(m);tr.classList.add('bad')};const loads=Math.floor(+v.l);const paid=v.p===''?0:+v.p;
@@ -1277,7 +1291,7 @@ async function pastSave(){const E=$('#pdE'),S_=$('#pdS'),btn=$('#pdSave');E.text
   if(ok)toast(`Saved ${ok} job order${ok==1?'':'s'} for ${fmtDate(d)}`,'good');if(!fails.length)setTimeout(pastLoad,300)}
 async function pastCreate(t,d,iso){const{v,loads,paid,tot}=t;const key=numKey(v.n);const cu=await pastCustomer(v.c,iso);const nowI=nowISO();const ps=payState(tot,paid);const picked=PD.picked;
   const o={orderId:uid('ord'),laundryNumber:v.n,numberKey:key,customerId:cu.id,customerNameSnapshot:cu.name,customerType:cu.type,contactNumber:cu.cu?.contactNumber||'',address:cu.cu?.address||'',loads,pricePerLoad:cfg().pricePerLoad,standardSubtotal:tot,additionalDryer:false,dryerCount:0,dryerUnitPrice:0,additionalDryerPrice:0,services:[],otherServicesTotal:0,additionalItems:[],itemsTotal:0,totalAmount:tot,totalPaid:P(C(paid)),...ps,open:C(ps.remainingBalance)>0,status:'Active',delivered:picked,...(picked?{deliveredAt:iso,deliveredDate:d,deliveredBy:me().name}:{}),remarks:'',receivedAt:iso,receivedDate:d,createdBy:me().name,createdById:me().id,updatedAt:nowI,backdated:true,enteredAt:nowI};
-  const r=await S.store.createUnique('orders/'+key,o);if(r==='dup')throw new Error('this number is already used');if(r==='busy')throw new Error('another device is saving this number; try again');
+  const r=await createOrderDoc(key,o);if(r==='dup')throw new Error('this number is already used');if(r==='busy')throw new Error('another device is saving this number; try again');
   if(C(paid)>0)await pastPay(o,C(paid),iso,d,'Entered in previous job orders');
   audit('Past job order added','laundryOrders/'+v.n,null,{laundryNumber:v.n,customer:o.customerNameSnapshot,loads,total:tot,paid:o.totalPaid,receivedDate:d,delivered:picked})}
 async function pastUpdate(t,d,iso){const{o,v,loads,paid,tot}=t;const upd={updatedAt:nowISO(),updatedBy:me().name};const old={},neu={};
@@ -1288,7 +1302,7 @@ async function pastUpdate(t,d,iso){const{o,v,loads,paid,tot}=t;const upd={update
     else{for(const p of pays)await S.store.update('payments/'+p._id,{voided:true,voidReason:'Corrected in previous job orders',voidedBy:me().name,voidedAt:nowISO()});if(want>0)await pastPay({...o,...upd},want,pIso,pDate,'Corrected in previous job orders')}
     old.paid=o.totalPaid;neu.paid=P(want)}
   const ps=payState(tot,P(want));Object.assign(upd,{totalPaid:P(want),...ps,open:C(ps.remainingBalance)>0});await S.store.update('orders/'+o._id,upd);
-  if(numKey(v.n)!==o.numberKey){const fresh=await S.store.get('orders/'+o._id);const key=numKey(v.n);const r=await S.store.createUnique('orders/'+key,{...(fresh||{...o,...upd}),laundryNumber:v.n,numberKey:key,previousNumbers:[...(o.previousNumbers||[]),o.laundryNumber],updatedAt:nowISO()});
+  if(numKey(v.n)!==o.numberKey){const fresh=await S.store.get('orders/'+o._id);const key=numKey(v.n);const r=await createOrderDoc(key,{...(fresh||{...o,...upd}),laundryNumber:v.n,numberKey:key,previousNumbers:[...(o.previousNumbers||[]),o.laundryNumber],updatedAt:nowISO()});
     if(r!=='ok')throw new Error(r==='dup'?`other changes saved, but number ${v.n} is already used`:'other changes saved; number change busy, try again');await S.store.del('orders/'+o._id);old.laundryNumber=o.laundryNumber;neu.laundryNumber=v.n}
   else if(v.n!==o.laundryNumber){await S.store.update('orders/'+o._id,{laundryNumber:v.n});old.laundryNumber=o.laundryNumber;neu.laundryNumber=v.n}
   audit('Past job order edited','laundryOrders/'+v.n,old,neu)}

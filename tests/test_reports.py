@@ -29,7 +29,7 @@ async def main():
     check('next arrow off on today',await pg.is_disabled('#rpNext'),True)
     await pg.click('#rpPrev');await pg.wait_for_timeout(400)
     if days: check('previous day: partly paid shown',('₱50.00 paid' in await pg.text_content('#rpList') and '₱150.00 unpaid' in await pg.text_content('#rpList')),True)
-    await pg.click('#rpP button[data-v="week"]');await pg.wait_for_timeout(500)
+    await pg.click('#rpP button[data-v="week"]');await pg.fill('#rpD',td.isoformat());await pg.dispatch_event('#rpD','change');await pg.wait_for_timeout(500)
     wk=690+800*len(days)
     check('weekly: total sales first',await pg.text_content('#rpTot .rp-big'),f'Total sales₱{wk:,}.00')
     hd=await pg.locator('#rpList .rp-day').all_text_contents()
