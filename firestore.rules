@@ -6,7 +6,8 @@ rules_version = '2';
 // Who can open the shop:
 //   - the shop account (username "Labadabaw"), always;
 //   - any other sign-in account the owner adds in the app (Settings → Sign-in accounts, saved in access/main);
-//   - optionally your own email: replace owner@example.com below (not required).
+//   - your own email, if you ever sign in to the app with it: replace owner@example.com below.
+//     (If a device is signed in with an email that is not allowed here, nothing loads.)
 // Owner access inside the app is unlocked with the owner PIN on the device, so every
 // account that can open the shop can also do owner tasks. The protections below that
 // never depend on who is signed in still apply: a laundry number can only be used once,
