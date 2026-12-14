@@ -144,6 +144,7 @@ python tests/test_smoke.py                   # mandatory tests 1-4 and 7-10: 600
 python tests/test_payments_next_day.py       # tests 5-6: next-day payment counts in that day's collections; two orders stay separate
 python tests/test_gas_tank.py                # gas tanks: up to 2 x 220, used in order, already-used, replace empty
 python tests/test_villa_house.py             # villa/house loads: gas tank only, not sales; owner can remove
+python tests/test_rules_retry.py             # Firebase refuses some lists: clear message, lists come back by themselves
 python tests/test_pay_methods.py             # Cash / MariBank / BPI, colours, old methods still counted
 python tests/test_reports.py                 # owner reports: daily/weekly/monthly, totals first, sales itemized per day
 python tests/test_past_days.py               # add/edit previous job orders per day, payment corrections, records grouped by day

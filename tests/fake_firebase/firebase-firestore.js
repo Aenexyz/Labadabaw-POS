@@ -8,7 +8,7 @@ const L=new Set();const save=()=>{localStorage.setItem(K,JSON.stringify(D));for(
 const user=db=>getAuth(db.app).currentUser;
 const isShop=u=>!!u&&(EXTRA.includes(u.email)||(!!D.access?.main&&(D.access.main.staffEmails||[]).includes(u.email)));
 const onlyChanges=(n,o,keys)=>{for(const k of new Set([...Object.keys(n),...Object.keys(o)]))if(JSON.stringify(n[k])!==JSON.stringify(o[k])&&!keys.includes(k))return false;return true};
-function allow(op,col,id,nd,od,u){const S=isShop(u);
+function allow(op,col,id,nd,od,u){const S=isShop(u);if(op==='read'&&(window.__denyRead||[]).includes(col))return false;
   switch(col){
     case 'config':case 'access':case 'staff':case 'products':case 'customers':case 'internal':return S;
     case 'orders':if(op==='create')return S&&nd.numberKey===id;return S;
