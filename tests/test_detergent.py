@@ -19,6 +19,10 @@ async def main():
     t=await pg.text_content('#detC')
     check('used today: 15 loads = 0.4 gallons','Detergent used today' in t and '0.4 gallons' in t and '15 loads (incl. 5 villa/house)' in t,True)
     check('on hand','49 loads · 1.4 gallons (1 unopened)' in t,True)
+    await pg.goto(LOCAL+'#dashboard');await pg.wait_for_selector('#detD .det-bottles');await pg.wait_for_timeout(400);t=await pg.text_content('#detD')
+    check('dashboard: gallons on the dashboard',await pg.evaluate("[...document.querySelectorAll('#detD .det-bottles figure')].map(f=>+f.dataset.left)"),[15,34])
+    check('dashboard: used today and this week','Detergent used today0.4 gallons' in t and 'Detergent used this week0.4 gallons' in t,True)
+    await pg.click('#detD #detFix');await pg.wait_for_selector('#dff');await pg.keyboard.press('Escape');await pg.goto(LOCAL+'#reports');await pg.wait_for_selector('#detC .det-bottles')
     # weekly view
     await pg.click('#rpP button[data-v="week"]');await pg.fill('#rpD',td.isoformat());await pg.dispatch_event('#rpD','change');await pg.wait_for_timeout(500)
     check('weekly: gallons used this week','Detergent used this week' in await pg.text_content('#detC') and '0.4 gallons' in await pg.text_content('#detC'),True)

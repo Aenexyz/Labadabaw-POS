@@ -182,7 +182,7 @@ tr.dayrow td{background:#eef3fc;font-size:14px;padding:9px 12px;border-top:2px s
 .rp-cash{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.rp-cashbig{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}.rp-cashbig span{font-weight:700}.rp-cashbig b{font-size:30px;font-variant-numeric:tabular-nums}.rp-recv{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.rp-recv .mtag{font-size:13px;padding:3px 10px;background:#f1f4f9}
 .rp-seg{grid-template-columns:repeat(4,1fr)!important}.rp-cust{flex-wrap:nowrap}.rp-cust .f{flex:1;min-width:0}.rp-quick{display:flex;gap:8px;flex-wrap:wrap}
 .rp-by{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:10px}.rp-who{background:#eef7ef;border:1px solid #cfe7d2;border-radius:999px;padding:3px 10px;font-size:14px;font-variant-numeric:tabular-nums}
-.det-bottles{flex-wrap:wrap;justify-content:center}.det-bottles figure{width:92px;flex:0 0 auto}.det-bottles .bottle{width:84px;height:auto;display:block;margin:0 auto}.det-art .bottle{width:110px}.det-used{display:flex;flex-direction:column;background:#eef6ff;border:1px solid #d3e5fb;border-radius:12px;padding:10px 12px;margin:8px 0 10px}.det-used span:first-child{font-weight:700;font-size:14px}.det-used b{font-size:28px;color:#1d63ad;font-variant-numeric:tabular-nums}
+.det-bottles{flex-wrap:wrap;justify-content:center}.det-bottles figure{width:92px;flex:0 0 auto}.det-bottles .bottle{width:84px;height:auto;display:block;margin:0 auto}.det-art .bottle{width:110px}.det-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.det-two .det-used{margin:8px 0 4px;padding:8px 10px}.det-two .det-used b{font-size:22px;white-space:nowrap}.det-two .det-used span:first-child{font-size:13px}.det-used{display:flex;flex-direction:column;background:#eef6ff;border:1px solid #d3e5fb;border-radius:12px;padding:10px 12px;margin:8px 0 10px}.det-used span:first-child{font-weight:700;font-size:14px}.det-used b{font-size:28px;color:#1d63ad;font-variant-numeric:tabular-nums}
 .set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 @media(max-width:1000px){.set-grid{grid-template-columns:1fr}}
 .addbig{display:flex;align-items:center;justify-content:center;gap:14px;width:100%;min-height:96px;border-radius:18px;background:#16a34a;color:#fff;font-size:clamp(24px,3vw,30px);font-weight:800;text-decoration:none;border:0;box-shadow:0 8px 22px #16a34a40;margin-bottom:18px}
@@ -611,12 +611,13 @@ async function detUsed(d){const[{ords},il]=await Promise.all([rangeData(ymd(d.st
   const since=ords.filter(o=>active(o)&&String(o.receivedAt)>=d.startedAt).reduce((s,o)=>s+(+o.loads||0),0);return Math.max(0,Math.floor(+d.usedBefore||0)+since+il.villa+il.house)}
 async function detAvg(){const a=addDays(today(),-13),b=today();const[{ords},il]=await Promise.all([rangeData(a,b),internalLoads(null,a,b)]);return(ords.filter(active).reduce((s,o)=>s+(+o.loads||0),0)+il.villa+il.house)/14}
 const galTxt=n=>{const r=Math.round(n*10)/10;return(r%1?r.toFixed(1):String(r))+' gallon'+(r===1?'':'s')};
-async function detCard(t,a,b,ordLoads){const el=$('#detC');if(!el)return;const d=cfg().detergent;const gal=detGallons(d);
-  const il=await internalLoads(null,a,b);if(t!==RP.tok)return;const pl=ordLoads+il.villa+il.house;
+const detUseBox=(label,ordLoads,own)=>{const pl=ordLoads+own;return`<div class="det-used"><span>Detergent used ${label}</span><b>${galTxt(pl/DET_LOADS)}</b><span class="mut small">${pl} load${pl==1?'':'s'}${own?` (incl. ${own} villa/house)`:''} ÷ ${DET_LOADS} loads a gallon</span></div>`};
+async function detCard(t,a,b,ordLoads){const il=await internalLoads(null,a,b);if(t!==RP.tok)return;
   const per=RP.period==='day'?(a===today()?'today':'this day'):RP.period==='week'?'this week':RP.period==='month'?'this month':'in these dates';
-  const usedLine=`<div class="det-used"><span>Detergent used ${per}</span><b>${galTxt(pl/DET_LOADS)}</b><span class="mut small">${pl} load${pl==1?'':'s'}${il.villa+il.house?` (incl. ${il.villa+il.house} villa/house)`:''} ÷ ${DET_LOADS} loads a gallon</span></div>`;
-  if(!gal.length){el.innerHTML=`<div class="gas"><div class="gas-art det-art">${bottleSVG(1,0)}</div><div class="gas-info"><h2>Laundry detergent</h2>${usedLine}<p class="mut">Track the detergent gallons: each gallon washes about ${DET_LOADS} loads. Add the gallons you have and the app counts down as loads come in.</p><button class="btn go" id="detNew">${ic('plus',18)}Add new gallon</button></div></div>`;$('#detNew').onclick=()=>detAdd();return}
-  const[used,avg]=await Promise.all([detUsed(d),detAvg()]);if(t!==RP.tok)return;
+  return detRender('#detC',()=>t===RP.tok,detUseBox(per,ordLoads,il.villa+il.house))}
+async function detRender(sel,alive,usedLine){const el=$(sel);if(!el)return;const d=cfg().detergent;const gal=detGallons(d);
+  if(!gal.length){el.innerHTML=`<div class="gas"><div class="gas-art det-art">${bottleSVG(1,0)}</div><div class="gas-info"><h2>Laundry detergent</h2>${usedLine}<p class="mut">Track the detergent gallons: each gallon washes about ${DET_LOADS} loads. Add the gallons you have and the app counts down as loads come in.</p><button class="btn go" id="detNew">${ic('plus',18)}Add new gallon</button></div></div>`;$('#detNew',el).onclick=()=>detAdd();return}
+  const[used,avg]=await Promise.all([detUsed(d),detAvg()]);if(!alive()||!$(sel))return;
   const lv=tankLevels(gal,used);const left=lv.reduce((s,x)=>s+x.left,0),cap=lv.reduce((s,x)=>s+x.cap,0),full=lv.filter(x=>x.left>=x.cap).length,inUse=lv.findIndex(x=>x.left>0);
   const dLeft=avg>0?left/avg:null,pct=cap?left/cap:0,cls=left<=0?'bad':left<=DET_LOADS*.3?'warn':'ok';const shown=lv.slice(0,6);
   el.innerHTML=`<div class="gas"><div class="gas-tanks det-bottles">${shown.map((x,i)=>`<figure data-left="${x.left}">${bottleSVG(x.pct,i)}<figcaption><b>${x.left}</b>/${x.cap}<br><span class="${x.left<=0?'st-bad':'mut'}">${x.left<=0?'empty':i===inUse?'in use':'unopened'}</span></figcaption></figure>`).join('')}${lv.length>6?`<figure class="slot"><div>+${lv.length-6} more</div></figure>`:''}</div>
@@ -626,8 +627,8 @@ async function detCard(t,a,b,ordLoads){const el=$('#detC');if(!el)return;const d
    <div class="kv"><span>Average use</span><b>${avg.toFixed(1)} loads a day <span class="mut small">(last 14 days)</span></b></div>
    <div class="kv"><span>Expected to run out</span><b class="st-${cls}">${left<=0?'Now':dLeft==null?'Not enough data yet':dLeft<1?'Today':`${esc(fmtDate(addDays(today(),Math.floor(dLeft))))} (about ${Math.round(dLeft)} day${Math.round(dLeft)==1?'':'s'})`}</b></div>
    <div class="row" style="margin-top:12px"><button class="btn go" id="detNew">${ic('plus',18)}Add new gallon</button><button class="btn" id="detFix">Correct count</button></div></div></div>`;
-  $('#detNew').onclick=()=>detAdd(used);$('#detFix').onclick=()=>detFix(lv)}
-async function detSave(nd,what,oldv){const nc=JSON.parse(JSON.stringify(cfg()));nc.detergent=nd;nc.updatedAt=nowISO();await S.store.set('config/main',nc);audit(what,'settings/detergent',oldv??null,nd);V.reports.update()}
+  $('#detNew',el).onclick=()=>detAdd(used);$('#detFix',el).onclick=()=>detFix(lv)}
+async function detSave(nd,what,oldv){const nc=JSON.parse(JSON.stringify(cfg()));nc.detergent=nd;nc.updatedAt=nowISO();await S.store.set('config/main',nc);audit(what,'settings/detergent',oldv??null,nd);cur?.update?.()}
 async function detAdd(used){if(!await requireOwner('Add detergent'))return;const d=cfg().detergent;const gal=detGallons(d).map(x=>({...x}));const first=!gal.length;
   const m=modal(`<h2>Add new gallon</h2><p class="mut">Each gallon washes about <b>${DET_LOADS} loads</b>.${first?' Start tracking with what you have now.':' New gallons are used after the ones you already have.'}</p><form id="dnf" class="grid">
    <div><div class="mut small" style="font-weight:600;margin-bottom:6px">How many gallons?</div>${stepper('data-dq',1,'gallons',true)}</div>
@@ -721,7 +722,8 @@ V.dashboard={title:'Dashboard',owner:true,mount(el){
   <div class="card" style="margin-bottom:14px"><div class="ch"><h2 id="dDayH"></h2></div><div class="kpis" id="kDay"></div></div>
   <div class="card"><div class="ch"><h2 id="dWkH"></h2><a class="lnk" href="#reports">Full report →</a></div><div class="kpis" id="kWk"></div><h3 class="sec">Day by day</h3><div class="bars wk" id="dWk"></div></div>
   <div class="g2"><div class="card"><div class="ch"><h2>Unpaid right now</h2><a class="lnk" href="#receivables">See list</a></div><div id="dAR"></div></div><div class="card"><div class="ch"><h2>Stock</h2><a class="lnk" href="#products">Products &amp; stock</a></div><div id="dStock"></div></div></div>
-  <div class="card" id="gasC" style="margin-top:14px"></div>`;
+  <div class="card" id="gasC" style="margin-top:14px"></div>
+  <div class="card" id="detD" style="margin-top:14px"></div>`;
   $('#dDate',el).onchange=e=>{DS.date=e.target.value||today();V.dashboard.update()}},
  async update(){const d=DS.date,t=++DS.tok;const[wa,wb]=weekOf(d);const{ords,pays}=await rangeData(wa,wb);if(t!==DS.tok||cur!==V.dashboard)return;
   const zd=summarize(ords.filter(o=>o.receivedDate===d),pays.filter(p=>p.paidDate===d),d,d),zw=summarize(ords,pays,wa,wb),ar=arStats();
@@ -734,7 +736,9 @@ V.dashboard={title:'Dashboard',owner:true,mount(el){
   $('#dAR').innerHTML=`<div class="big-total">${pesoC(ar.total)}</div><p class="mut small" style="margin:0 0 8px">${ar.list.length} order${ar.list.length==1?'':'s'} · ${ar.unpaid} unpaid · ${ar.partial} partly paid</p>`+ar.list.sort((a,b)=>String(a.receivedAt).localeCompare(b.receivedAt)).slice(0,5).map(o=>`<div class="mini" data-oid="${esc(o.orderId)}" role="button" tabindex="0"><span class="lno">${esc(o.laundryNumber)}</span><div class="grow"><div class="nm">${esc(custName(o))}</div><div class="sb">${esc(fmtDate(o.receivedDate))} · ${daysSince(o.receivedDate)} day${daysSince(o.receivedDate)==1?'':'s'}</div></div><b class="num">${peso(o.remainingBalance)}</b></div>`).join('');
   const tr=S.products.filter(p=>p.isActive!==false&&hasStock(p)).sort((a,b)=>a.stock-b.stock);const low=tr.filter(p=>p.stock<=lowAt(p));
   $('#dStock').innerHTML=(tr.length?`<p class="small ${low.length?'st-bad':'st-ok'}" style="margin:0 0 8px;font-weight:700">${low.length?low.length+' product'+(low.length==1?' is':'s are')+' low or out':'All products well stocked'}</p>`:'')+(tr.map(p=>`<div class="svrow"><span>${esc(p.productName)}</span><b class="st-${stockCls(p)}">${esc(stockTxt(p))}</b></div>`).join('')||'<p class="mut small">No product stock tracked yet. Set "Stock on hand" on the Products page.</p>');
-  bindOpen($('#main'));gasCard(t)}};
+  bindOpen($('#main'));gasCard(t);
+  internalLoads(null,wa,wb).then(il=>{if(t!==DS.tok)return;const own=x=>il.rows.filter(r=>x(r.date)).reduce((n,r)=>n+(+r.loads||0),0);
+    detRender('#detD',()=>t===DS.tok,`<div class="det-two">${detUseBox(isT?'today':'on '+fmtDate(d).replace(/, \d{4}$/,''),zd.loads,own(x=>x===d))}${detUseBox(weekOf(today())[0]===wa?'this week':'that week',zw.loads,own(()=>true))}</div>`)}).catch(x=>console.warn('detergent',x))}};
 /* ----- new job order (simple form: number, customer, loads, dryer count, products — payment is taken on the job order card) ----- */
 const NF={started:false};
 function resetNF(){Object.assign(NF,{started:true,number:'',numTouched:false,name:'',customerId:null,loads:1,svc:{},items:[],remarks:'',note:false,date:'',time:'',pastDelivered:true,pastPaid:false,pastMethod:'Cash'});NF.number=nextNumber()}
