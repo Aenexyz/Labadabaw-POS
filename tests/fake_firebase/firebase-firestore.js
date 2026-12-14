@@ -14,6 +14,7 @@ function allow(op,col,id,nd,od,u){const S=isShop(u);if(op==='read'&&(window.__de
     case 'orders':if(op==='create')return S&&nd.numberKey===id;return S;
     case 'payments':if(op==='read')return S;if(op==='create')return S&&nd.voided===false&&nd.amount>0;if(op==='update')return S&&onlyChanges(nd,od,['voided','voidReason','voidedBy','voidedAt']);return false;
     case 'closings':if(op==='read'||op==='create'||op==='update')return S;return false;
+    case 'summary':if(op==='read')return S||(!!u&&u.email==='siri@labadabaw-pos.firebaseapp.com');return S;
     case 'auditLogs':if(op==='read'||op==='create')return S;return false;}
   return false}
 window.__denials=[];

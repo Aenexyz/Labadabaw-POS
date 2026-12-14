@@ -57,6 +57,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Hidden summary for Siri / Apple Shortcuts: the app keeps summary/main up to date.
+    // The read-only Siri account can read it and nothing else.
+    match /summary/{id} {
+      allow read: if isShop() || (signedIn() && email() == 'siri@labadabaw-pos.firebaseapp.com');
+      allow write: if isShop();
+    }
+
     // Audit log: write-once.
     match /auditLogs/{id} {
       allow read, create: if isShop();
